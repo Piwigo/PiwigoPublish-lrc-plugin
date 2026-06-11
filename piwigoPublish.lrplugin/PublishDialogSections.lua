@@ -33,6 +33,8 @@ function PublishDialogSections.startDialog(propertyTable)
 		propertyTable.userName = nil
 		propertyTable.userPW = nil
 		propertyTable.host = nil
+		propertyTable.apiKeyPublic = nil
+		propertyTable.apiKeySecret = nil
 		propertyTable.Connected = false
 		propertyTable.ConCheck = true
 		propertyTable.ConStatus = "Not Connected"
@@ -43,8 +45,8 @@ function PublishDialogSections.startDialog(propertyTable)
 	propertyTable.savedUsername = propertyTable.userName or ""
 	propertyTable.unsavedConnectionChanges = false
 	propertyTable:addObserver('host', PiwigoAPI.ConnectionChange)
-	propertyTable:addObserver('userName', PiwigoAPI.ConnectionChange)
-	propertyTable:addObserver('userPW', PiwigoAPI.ConnectionChange)
+	propertyTable:addObserver('apiKeyPublic', PiwigoAPI.ConnectionChange)
+	propertyTable:addObserver('apiKeySecret', PiwigoAPI.ConnectionChange)
 
 	-- try to login
 	LrTasks.startAsyncTask(function()
@@ -61,8 +63,8 @@ function PublishDialogSections.endDialog(propertyTable, why)
 
 	if why == 'ok' then
 		-- User clicked Save - update our saved values
-		propertyTable.savedHost = propertyTable.host
-		propertyTable.savedUsername = propertyTable.userName
+		propertyTable.savedApiKeyPublic = propertyTable.apiKeyPublic
+		propertyTable.savedApiKeySecret = propertyTable.apiKeySecret
 		propertyTable.unsavedConnectionChanges = false
 	end
 end
@@ -125,7 +127,7 @@ local function connectionDialog(f, propertyTable, pwInstance)
 			},
 		},
 
-		-- Username
+		-- API Key Public
 		f:spacer { height = 1 },
 		f:row {
 			f:static_text {
@@ -134,20 +136,20 @@ local function connectionDialog(f, propertyTable, pwInstance)
 				width_in_chars = 7,
 			},
 			f:static_text {
-				title = "User Name:",
+				title = "API Key Public:",
 				font = "<system/bold>",
 				alignment = 'left',
 				width_in_chars = 8,
 				visible = bind 'hasNoError',
 			},
 			f:edit_field {
-				value = bind 'userName',
+				value = bind 'apiKeyPublic',
 				alignment = 'left',
 				width_in_chars = 30,
 			},
 		},
 
-		-- Password
+		-- API Key Secret
 		f:spacer { height = 1 },
 		f:row {
 			f:static_text {
@@ -156,14 +158,14 @@ local function connectionDialog(f, propertyTable, pwInstance)
 				width_in_chars = 7,
 			},
 			f:static_text {
-				title = "Password:",
+				title = "API Key Secret:",
 				font = "<system/bold>",
 				alignment = 'left',
 				width_in_chars = 8,
 				visible = bind 'hasNoError',
 			},
 			f:password_field {
-				value = bind 'userPW',
+				value = bind 'apiKeySecret',
 				alignment = 'left',
 				width_in_chars = 30,
 			},
