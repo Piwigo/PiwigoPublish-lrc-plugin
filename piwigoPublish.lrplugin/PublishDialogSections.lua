@@ -33,8 +33,8 @@ function PublishDialogSections.startDialog(propertyTable)
 		propertyTable.userName = nil
 		propertyTable.userPW = nil
 		propertyTable.host = nil
-		propertyTable.apiKeyPublic = nil
-		propertyTable.apiKeySecret = nil
+		propertyTable.PWP_userName = nil
+		propertyTable.PWP_apiKey = nil
 		propertyTable.Connected = false
 		propertyTable.ConCheck = true
 		propertyTable.ConStatus = "Not Connected"
@@ -45,8 +45,8 @@ function PublishDialogSections.startDialog(propertyTable)
 	propertyTable.savedUsername = propertyTable.userName or ""
 	propertyTable.unsavedConnectionChanges = false
 	propertyTable:addObserver('host', PiwigoAPI.ConnectionChange)
-	propertyTable:addObserver('apiKeyPublic', PiwigoAPI.ConnectionChange)
-	propertyTable:addObserver('apiKeySecret', PiwigoAPI.ConnectionChange)
+	propertyTable:addObserver('PWP_userName', PiwigoAPI.ConnectionChange)
+	propertyTable:addObserver('PWP_apiKey', PiwigoAPI.ConnectionChange)
 
 	-- try to login
 	LrTasks.startAsyncTask(function()
@@ -63,8 +63,8 @@ function PublishDialogSections.endDialog(propertyTable, why)
 
 	if why == 'ok' then
 		-- User clicked Save - update our saved values
-		propertyTable.savedApiKeyPublic = propertyTable.apiKeyPublic
-		propertyTable.savedApiKeySecret = propertyTable.apiKeySecret
+		propertyTable.savedUserName = propertyTable.PWP_userName
+		propertyTable.savedApiKey = propertyTable.PWP_apiKey
 		propertyTable.unsavedConnectionChanges = false
 	end
 end
@@ -127,7 +127,7 @@ local function connectionDialog(f, propertyTable, pwInstance)
 			},
 		},
 
-		-- API Key Public
+		-- Username
 		f:spacer { height = 1 },
 		f:row {
 			f:static_text {
@@ -136,20 +136,20 @@ local function connectionDialog(f, propertyTable, pwInstance)
 				width_in_chars = 7,
 			},
 			f:static_text {
-				title = "API Key Public:",
+				title = "Username:",
 				font = "<system/bold>",
 				alignment = 'left',
 				width_in_chars = 8,
 				visible = bind 'hasNoError',
 			},
 			f:edit_field {
-				value = bind 'apiKeyPublic',
+				value = bind 'PWP_userName',
 				alignment = 'left',
 				width_in_chars = 30,
 			},
 		},
 
-		-- API Key Secret
+		-- API Key
 		f:spacer { height = 1 },
 		f:row {
 			f:static_text {
@@ -158,16 +158,16 @@ local function connectionDialog(f, propertyTable, pwInstance)
 				width_in_chars = 7,
 			},
 			f:static_text {
-				title = "API Key Secret:",
+				title = "API Key:",
 				font = "<system/bold>",
 				alignment = 'left',
 				width_in_chars = 8,
 				visible = bind 'hasNoError',
 			},
 			f:password_field {
-				value = bind 'apiKeySecret',
+				value = bind 'PWP_apiKey',
 				alignment = 'left',
-				width_in_chars = 30,
+				width_in_chars = 60,
 			},
 		},
 

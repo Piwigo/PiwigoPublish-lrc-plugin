@@ -29,13 +29,94 @@ local PiwigoAPI = {}
 -- *************************************************
 
 -- *************************************************
+local function httpAPIKeyGet(url, params, apikey)
+    -- generic function to call LrHttp.Get
+    local getResponse = {}
+    local getUrl = utils.buildGet(url, params)
+    local headers = {
+        { field = "X-PIWIGO-API", value = apikey },
+        { field = "Accept", value = "application/json" }
+    }
+
+    log:info("PWAPI.httpAPIKeyGet - calling " .. getUrl)
+    log:info("PWAPI.httpAPIKeyGet - headers are " .. utils.serialiseVar(headers))
+
+    local httpBody, hdrs = LrHttp.get(getUrl, headers)
+
+    log:info("PWAPI.httpAPIKeyGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
+    log:info("PWAPI.httpAPIKeyGet - httpResponse\n" .. utils.serialiseVar(httpBody))
+
+    -- Missing or empty HTTP body
+    if not httpBody then
+        log:info("PWAPI.httpAPIKeyGet - calling " .. url)
+        log:info("PWAPI.httpAPIKeyGet - headers are " .. utils.serialiseVar(headers))
+        log:info("PWAPI.httpAPIKeyGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
+        log:info("PWAPI.httpAPIKeyGet - httpResponse\n" .. utils.serialiseVar(httpBody))
+        getResponse.status = "error"
+        getResponse.errorMessage = "No response body received"
+        getResponse.response = nil
+        return getResponse
+    end
+
+    -- HTTP status check
+    local statusCode = hdrs and hdrs.status or nil
+    if not statusCode or statusCode < 200 or statusCode > 299 then
+        log:info("PWAPI.httpAPIKeyGet - calling " .. url)
+        log:info("PWAPI.httpAPIKeyGet - headers are " .. utils.serialiseVar(headers))
+        log:info("PWAPI.httpAPIKeyGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
+        log:info("PWAPI.httpAPIKeyGet - httpResponse\n" .. utils.serialiseVar(httpBody))
+        getResponse.status = "error"
+        getResponse.errorMessage = string.format("HTTP error %s", tostring(statusCode))
+        getResponse.response = nil
+        return getResponse
+    end
+
+    -- Try decoding JSON
+    local decoded = JSON:decode(httpBody)
+    if not decoded then
+        log:info("PWAPI.httpAPIKeyGet - calling " .. url)
+        log:info("PWAPI.httpAPIKeyGet - headers are " .. utils.serialiseVar(headers))
+        log:info("PWAPI.httpAPIKeyGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
+        log:info("PWAPI.httpAPIKeyGet - httpResponse\n" .. utils.serialiseVar(httpBody))
+        getResponse.status = "error"
+        getResponse.errorMessage = "Failed to parse JSON: " .. utils.serialiseVar(httpBody)
+        getResponse.response = nil
+        return getResponse
+    end
+
+    -- Piwigo API uses its own status
+    if decoded.stat == "fail" or decoded.status == "fail" then
+        log:info("PWAPI.httpAPIKeyGet - calling " .. url)
+        log:info("PWAPI.httpAPIKeyGet - headers are " .. utils.serialiseVar(headers))
+        log:info("PWAPI.httpAPIKeyGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
+        log:info("PWAPI.httpAPIKeyGet - httpResponse\n" .. utils.serialiseVar(httpBody))
+        getResponse.status = "error"
+        getResponse.errorMessage = decoded.err .. " - " .. decoded.message
+        getResponse.response = decoded
+        return getResponse
+    end
+
+    -- Return success
+    getResponse.status = "ok"
+    getResponse.errorMessage = nil
+    getResponse.response = decoded
+    return getResponse
+end
+
+
+-- *************************************************
 local function httpGet(url, params, headers)
     -- generic function to call LrHttp.Get
     local getResponse = {}
     local getUrl = utils.buildGet(url, params)
 
+
+
+    
     -- log:info("PWAPI.httpGet - calling " .. getUrl)
     -- log:info("PWAPI.httpGet - headers are " .. utils.serialiseVar(headers))
+
+
 
     local body, hdrs = LrHttp.get(getUrl, headers)
 
@@ -49,7 +130,7 @@ local function httpGet(url, params, headers)
         log:info("PWAPI.httpGet - httpHeaders\n" .. utils.serialiseVar(hdrs))
         log:info("PWAPI.httpGet - httpResponse\n" .. utils.serialiseVar(body))
         getResponse.status = "error"
-        getResponse.errormessage = "No response body received"
+        getResponse.errorMessage = "No response body received"
         getResponse.response = nil
         return getResponse
     end
@@ -107,13 +188,13 @@ local function httpPost(propertyTable, params, headers)
     -- convert table of name, value pairs to a urlencoded string
     local body = utils.buildBodyFromParams(params)
 
-    log:info("PiwigoAPI.pwConnect - connecting to " .. propertyTable.pwurl)
-    log:info("PiwigoAPI.pwConnect - body:\n" .. utils.serialiseVar(body))
+    log:info("PiwigoAPI.httpPost - connecting to " .. propertyTable.pwurl)
+    log:info("PiwigoAPI.httpPost - body:\n" .. utils.serialiseVar(body))
 
     local httpResponse, httpHeaders = LrHttp.post(propertyTable.pwurl, body, headers)
 
-    log:info("PiwigoAPI.pwConnect - response headers:\n" .. utils.serialiseVar(httpHeaders))
-    log:info("PiwigoAPI.pwConnect - response body:\n" .. tostring(httpResponse))
+    log:info("PiwigoAPI.httpPost - response headers:\n" .. utils.serialiseVar(httpHeaders))
+    log:info("PiwigoAPI.httpPost - response body:\n" .. tostring(httpResponse))
 
     if (httpHeaders.status == 201) or (httpHeaders.status == 200) then
         -- successful connection to Piwigo
@@ -197,32 +278,35 @@ end
 
 -- *************************************************
 local function pwGetSessionStatus(propertyTable)
-    -- successful connection, now get user role and token via pwg.session.getStatus
+    -- get user role and token via pwg.session.getStatus
     log:info("pwGetSessionStatus")
     local Params = { {
         name = "method",
         value = "pwg.session.getStatus"
     } }
-    -- build headers to include cookies from pwConnect call
-    local headers = {}
-    if propertyTable.cookieHeader ~= nil then
-        headers = {
-            ["Cookie"] = propertyTable.cookieHeader
-        }
-    end
-    local getResponse = httpGet(propertyTable.pwurl, Params, headers)
+
+    local thisPropertyTable = utils.getEffectivePropertyTable(propertyTable)
+
+    log:info("pwGetSessionStatus - calling with params\n" .. utils.serialiseVar(thisPropertyTable))
+    
+
+    local getResponse = httpAPIKeyGet(thisPropertyTable.pwurl, Params, thisPropertyTable.PWP_apiKey)
     if getResponse.errorMessage or (not getResponse.response) then
         LrDialogs.message("Cannot get user status from Piwigo - " .. (getResponse.errorMessage or "Unknown error"))
         return false
     end
     if getResponse.status == "ok" then
+        log:info("pwGetSessionStatus - API key session: username=" ..
+            tostring(getResponse.response.result.username) .. ", status=" ..
+            tostring(getResponse.response.result.status) .. ", connected_with=" ..
+            tostring(getResponse.response.result.connected_with))
         if getResponse.response.result.status and (getResponse.response.result.status == "webmaster") then
             propertyTable.userStatus = getResponse.response.result.status
-            propertyTable.token = getResponse.response.result.pwg_token
+            -- propertyTable.token = getResponse.response.result.pwg_token
             propertyTable.pwVersion = getResponse.response.result.version
             propertyTable.Connected = true
             propertyTable.ConCheck = false
-            propertyTable.ConStatus = "Connected to Piwigo Gallery at " .. propertyTable.host .. " as " ..
+            propertyTable.ConStatus = "API Key valid for " .. thisPropertyTable.PWP_userName .. "@" .. thisPropertyTable.pwurl  .. " as " ..
                 propertyTable.userStatus .. " - Piwigo version " .. propertyTable.pwVersion
             return true
         else
@@ -1262,18 +1346,20 @@ end
 
 -- *************************************************
 function PiwigoAPI.login(propertyTable)
-    if utils.nilOrEmpty(propertyTable.host) or utils.nilOrEmpty(propertyTable.userName) or
-        utils.nilOrEmpty(propertyTable.userPW) then
-        log:info('PiwigoAPI:login - missing host, username or password',
-            "Error: Piwigo server URL, username or password is empty.")
+
+    log:info('PiwigoAPI:login - starting login process - propertyTable: ' .. utils.serialiseVar(propertyTable))
+    if utils.nilOrEmpty(propertyTable.PWP_apiKey) or utils.nilOrEmpty(propertyTable.PWP_userName)  then
+        log:info('PiwigoAPI:login - missing Username or API key',
+            "Error: Piwigo server Username or API key is empty.")
         return false
     end
     -- set default connectionname if blank
     if not (propertyTable.LR_publish_connectionName) or propertyTable.LR_publish_connectionName == "" then
-        propertyTable.LR_publish_connectionName = propertyTable.userName .. "@" .. propertyTable.host
+        propertyTable.LR_publish_connectionName = propertyTable.PWP_userName .. "@" .. propertyTable.host
     end
 
     local rv = PiwigoAPI.pwConnect(propertyTable)
+
     return rv
 end
 
@@ -1288,97 +1374,8 @@ function PiwigoAPI.pwConnect(propertyTable)
     propertyTable.ConStatus = "Not Connected"
     propertyTable.userStatus = ""
 
-    -- Try to login using pwg.session.login
-    local urlParams = { {
-        name = "method",
-        value = "pwg.session.login"
-    }, {
-        name = "username",
-        value = propertyTable.userName
-    }, {
-        name = "password",
-        value = propertyTable.userPW
-    }, {
-        name = "format",
-        value = "json"
-    } }
-    local body = utils.buildPostBodyFromParams(urlParams)
 
-    local headers = { {
-        field = "Content-Type",
-        value = "application/x-www-form-urlencoded"
-    }, {
-        field = "Accept-Encoding",
-        value = "identity"
-    } }
-
-    local httpResponse, httpHeaders = LrHttp.post(propertyTable.pwurl, body, headers)
-    local httpOK = httpHeaders and (httpHeaders.status >= 200 and httpHeaders.status < 300)
-    if httpOK then
-        -- successful connection to Piwigo
-        -- Now check login result
-        -- Decode JSON safely
-        local ok, rtnBody = pcall(JSON.decode, JSON, httpResponse)
-        if not ok or type(rtnBody) ~= "table" then
-            log:info("PiwigoAPI.pwConnect - connecting to " .. propertyTable.pwurl)
-            log:info("PiwigoAPI.pwConnect - body:\n" .. utils.serialiseVar(body))
-            log:info("PiwigoAPI.pwConnect - response headers:\n" .. utils.serialiseVar(httpHeaders))
-            log:info("PiwigoAPI.pwConnect - response body:\n" .. tostring(httpResponse))
-            LrDialogs.message("Cannot log in to Piwigo", "Invalid or unreadable server response")
-            return false
-        end
-        if rtnBody.stat == "ok" then
-            -- login ok - store session cookies
-            local cookies = {}
-            local SessionCookie = ""
-            local allCookies = {}
-            local fixedHeaders = utils.mergeSplitCookies(httpHeaders)
-            for _, h in ipairs(fixedHeaders or {}) do
-                if h.field:lower() == "set-cookie" then
-                    table.insert(allCookies, h.value)
-                    local nameValue = h.value:match("^([^;]+)")
-                    if nameValue and string.sub(nameValue, 1, 3) == "pwg" then
-                        table.insert(cookies, nameValue)
-                        if nameValue:match("^pwg_id=") then
-                            SessionCookie = nameValue
-                        end
-                    end
-                end
-            end
-            propertyTable.SessionCookie = SessionCookie
-            propertyTable.cookies = cookies
-            propertyTable.cookieHeader = table.concat(propertyTable.cookies, "; ")
-            propertyTable.Connected = true
-        else
-            log:info("PiwigoAPI.pwConnect - connecting to " .. propertyTable.pwurl)
-            log:info("PiwigoAPI.pwConnect - body:\n" .. utils.serialiseVar(body))
-            LrDialogs.message("Cannot log in to Piwigo", tostring(rtnBody.err or "Unknown error") ..
-                (rtnBody.message and (", " .. rtnBody.message) or ""))
-            return false
-        end
-    else
-        log:info("PiwigoAPI.pwConnect - connecting to " .. propertyTable.pwurl)
-        log:info("PiwigoAPI.pwConnect - body:\n" .. utils.serialiseVar(body))
-        log:info("PiwigoAPI.pwConnect - response headers:\n" .. utils.serialiseVar(httpHeaders))
-        log:info("PiwigoAPI.pwConnect - response body:\n" .. tostring(httpResponse))
-        local statusCode, statusDesc
-        status = httpHeaders and httpHeaders.status
-        if httpHeaders and httpHeaders.error then
-            statusCode = httpHeaders.error.errorCode or "?"
-            statusDesc = httpHeaders.error.name or "Unknown error"
-        else
-            statusCode = status or "?"
-            statusDesc = (httpHeaders and (httpHeaders.statusDes or httpHeaders.statusDesc)) or ""
-        end
-
-        LrDialogs.message("Cannot log in to Piwigo",
-            tostring(statusCode) .. (statusDesc ~= "" and (", " .. statusDesc) or ""))
-        return false
-    end
-
-    -- successful connection, now get user role and token via pwg.session.getStatus
     local rv = pwGetSessionStatus(propertyTable)
-
     if not rv then
         return false
     end
@@ -1432,7 +1429,7 @@ function PiwigoAPI.getInfos(propertyTable)
     log:info("PiwigoAPI.getInfos")
     local rtnStatus = {}
     rtnStatus.status = false
-    -- successful connection, now get user role and token via pwg.session.getStatus
+
     local Params = { {
         name = "method",
         value = "pwg.getInfos"
@@ -1488,7 +1485,7 @@ function PiwigoAPI.getCommentInfos(propertyTable)
     local rtnStatus = {}
     rtnStatus.status = false
     rtnStatus.commentsEnabled = false
-    -- successful connection, now get user role and token via pwg.session.getStatus
+
     local Params = { {
         name = "method",
         value = "pwg.userComments.getList"
