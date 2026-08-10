@@ -49,13 +49,17 @@ _G.LrExportSettings = import "LrExportSettings"
 _G.JSON = require "JSON"
 _G.utils = require "utils"
 _G.PiwigoAPI = require "PiwigoAPI"
+_G.pwAPI = require "pwAPI"
+_G.pwFunctions = require "pwFunctions"
 _G.PWImportService = require "PWImportService"
 _G.PWStatusManager = require "PWStatusManager"
 
 -- Global initializations 
 _G.prefs = _G.LrPrefs.prefsForPlugin()
+
 -- logger setup
-_G.log = import 'LrLogger' ('PiwigoPublishPlugin')
+_G.logfileStub = 'PiwigoPublishPlugin'
+_G.log = import 'LrLogger' (logfileStub)
 if prefs.debugEnabled == nil then
     prefs.debugEnabled = false
 end

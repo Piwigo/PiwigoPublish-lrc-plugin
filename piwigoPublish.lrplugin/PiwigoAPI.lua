@@ -3087,7 +3087,7 @@ function PiwigoAPI.getTagList(propertyTable)
             propertyTable.host .. " to download all tags"
         return false
     end
-    local Params = { -- { name = "method", value = "pwg.tags.getList"},
+    local Params = { -- { name = "method", value = "pwg.tags.getAdminList"},
         {
             name = "method",
             value = "pwg.tags.getAdminList"
@@ -3340,6 +3340,29 @@ function PiwigoAPI.hasPiwigoPublishServerPlugin(propertyTable, forceRefresh)
         end
         return false
     end
+
+--[[
+    local Params = { {
+        name = "method",
+        value = "pwg.session.getStatus"
+    } }
+
+    local thisPropertyTable = utils.getEffectivePropertyTable(propertyTable)
+
+    log:info("pwGetSessionStatus - calling with params\n" .. utils.serialiseVar(thisPropertyTable))
+    
+
+    local getResponse = httpAPIKeyGet(effectivePT.pwurl, pluginParams, effectivePT.PWP_apiKey)
+    if getResponse.errorMessage or (not getResponse.response) then
+        LrDialogs.message("Cannot get user status from Piwigo - " .. (getResponse.errorMessage or "Unknown error"))
+        return false
+    end
+   local getResponse = httpGet(effectivePT.pwurl, pluginParams, headers)
+    local plugins = extractPluginsFromResponse(getResponse)
+
+
+]]
+
 
     -- Some Lightroom callbacks pass a reduced publish settings table that has host/user
     -- but omits runtime session fields (Connected/cookieHeader). Re-login here so the

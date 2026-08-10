@@ -2,7 +2,7 @@
 
     utils.lua - generic utility functions
 
-    Copyright (C) 2024 Fiona Boston <fiona@fbphotography.uk>.
+    Copyright (C) 2026 Fiona Boston <fiona@fbphotography.uk>.
 
     This file is part of PiwigoPublish
 
@@ -23,8 +23,22 @@
 
 local utils = {}
 
+-- ==========================================================
+-- L O C A L   F U N C T I O N S
+-- ==========================================================
 
--- *************************************************
+-- ==========================================================
+local function normaliseId(id)
+    -- Normalise IDs for consistent comparison
+    if id == nil then return nil end
+    return tostring(id)
+end
+
+-- ==========================================================
+-- G L O B A L   F U N C T I O N S
+-- ==========================================================
+
+-- ==========================================================
 function utils.getFileMd5(fName)
     -- return md5 sum of file fName
     local f = io.open(fName, "rb")
@@ -42,7 +56,7 @@ function utils.getFileMd5(fName)
     return md5sum, "MD5 calculated successfully"
 end
 
--- *************************************************
+-- ==========================================================
 function utils.anonymisePropertyTable(propertyTable)
     -- return copy of property table with sensitive data removed (for logging etc)
     if type(propertyTable) ~= "table" then
@@ -58,6 +72,8 @@ function utils.anonymisePropertyTable(propertyTable)
         sessioncookie = true,
         token = true,
         cookies = true,
+        pwp_username = true,
+        pwp_apikey = true,
     }
 
     local droppedKeys = {
@@ -95,7 +111,7 @@ function utils.anonymisePropertyTable(propertyTable)
     return anonymiseValue(propertyTable)
 end
 
--- *************************************************
+-- ==========================================================
 function utils.anonymiseRenditionParams(renditionParams)
     -- return copy of renditionParams with sensitive data removed (for logging etc)
     if type(renditionParams) ~= "table" then
@@ -133,7 +149,7 @@ function utils.anonymiseRenditionParams(renditionParams)
     return rpCopy
 end
 
--- *************************************************
+-- ==========================================================
 function utils.stripHtml(s)
     -- Strip HTML tags from string
     if not s or s == "" then return s end
@@ -151,7 +167,7 @@ function utils.stripHtml(s)
     return s
 end
 
--- *************************************************
+-- ==========================================================
 function utils.serialiseVar(value, indent)
     -- serialises an unknown variable
     indent = indent or ""
@@ -179,7 +195,7 @@ function utils.serialiseVar(value, indent)
     end
 end
 
--- *************************************************
+-- ==========================================================
 function utils.uuid()
     -- create uuid in form xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
     local template = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'
@@ -189,7 +205,7 @@ function utils.uuid()
     end)
 end
 
--- *************************************************
+-- ==========================================================
 function utils.extractNumber(inStr)
     -- Extract first number (integer or decimal, optional sign) from a string
 
@@ -200,7 +216,7 @@ function utils.extractNumber(inStr)
     return nil -- no number found
 end
 
--- *************************************************
+-- ==========================================================
 -- Convert input value to a positive number; return nil if missing/invalid/non-positive.
 function utils.toPositiveNumber(value)
     local n = tonumber(value)
@@ -210,7 +226,7 @@ function utils.toPositiveNumber(value)
     return nil
 end
 
--- *************************************************
+-- ==========================================================
 -- Lightroom can pass property tables wrapped as { ["< contents >"] = {...} }.
 -- Return effective settings table plus the original owner table.
 function utils.getEffectivePropertyTable(propertyTable)
@@ -220,59 +236,7 @@ function utils.getEffectivePropertyTable(propertyTable)
     return propertyTable, propertyTable
 end
 
--- *************************************************
--- Compare effective Lightroom resize-related export settings and report first difference.
-function utils.resizeSettingsDiffer(originalSettings, newSettings)
-    local keyDefs = {
-        { name = 'LR_size_doConstrain', type = 'bool' },
-        { name = 'LR_size_userWantsConstrain', type = 'bool' },
-        { name = 'LR_size_doNotEnlarge', type = 'bool', aliases = { 'LR_size_dontEnlarge' } },
-        { name = 'LR_size_maxWidth', type = 'number', aliases = { 'LR_size_maxW' } },
-        { name = 'LR_size_maxHeight', type = 'number', aliases = { 'LR_size_maxH' } },
-        { name = 'LR_size_percentage', type = 'number' },
-        { name = 'LR_size_resizeType', type = 'string' },
-        { name = 'LR_size_units', type = 'string' },
-    }
-
-    local function getValue(settings, keyDef)
-        local value = settings[keyDef.name]
-        if value == nil and keyDef.aliases then
-            for _, alias in ipairs(keyDef.aliases) do
-                value = settings[alias]
-                if value ~= nil then
-                    break
-                end
-            end
-        end
-        return value
-    end
-
-    for _, keyDef in ipairs(keyDefs) do
-        local originalRaw = getValue(originalSettings, keyDef)
-        local newRaw = getValue(newSettings, keyDef)
-        local originalValue = originalRaw
-        local newValue = newRaw
-
-        if keyDef.type == 'bool' then
-            originalValue = originalRaw and true or false
-            newValue = newRaw and true or false
-        elseif keyDef.type == 'number' then
-            originalValue = tonumber(originalRaw)
-            newValue = tonumber(newRaw)
-        else
-            originalValue = originalRaw ~= nil and tostring(originalRaw) or nil
-            newValue = newRaw ~= nil and tostring(newRaw) or nil
-        end
-
-        if originalValue ~= newValue then
-            return true, keyDef.name, originalRaw, newRaw
-        end
-    end
-
-    return false
-end
-
--- *************************************************
+-- ==========================================================
 function utils.dumpPropertyTableToDesktop(tableToDump, collectionSettings, context)
     local desktopDir = LrPathUtils.getStandardFilePath('desktop')
     local debugDir = LrPathUtils.child(desktopDir, "PiwigoPublishDebug")
@@ -304,7 +268,9 @@ function utils.dumpPropertyTableToDesktop(tableToDump, collectionSettings, conte
     log:info("propertyTable dump written to: " .. dumpPath)
 end
 
--- *************************************************
+
+
+-- ==========================================================
 function utils.reverseTable(t)
     local reversed = {}
     for i = #t, 1, -1 do
@@ -313,7 +279,7 @@ function utils.reverseTable(t)
     return reversed
 end
 
--- *************************************************
+-- ==========================================================
 function utils.dmsToDecimal(deg, min, sec, hemi)
     -- convert DMS (degrees, minutes, seconds + direction) to decimal degrees
     local decimal = tonumber(deg) + tonumber(min) / 60
@@ -326,7 +292,7 @@ function utils.dmsToDecimal(deg, min, sec, hemi)
     return decimal
 end
 
--- *************************************************
+-- ==========================================================
 function utils.parseSingleGPS(coordStr)
     -- Try parsing a single coordinate (works for DMS or DM)
     local deg, min, sec, hemi = string.match(coordStr, "(%d+)°(%d+)'([%d%.]+)\"%s*([NSEW])")
@@ -342,7 +308,7 @@ function utils.parseSingleGPS(coordStr)
     return nil -- not matched
 end
 
--- *************************************************
+-- ==========================================================
 function utils.parseGPS(coordStr)
     -- parse a coordinate string like: 51°13'31.9379" N 3°38'5.0159" W
     -- Split into two parts (latitude + longitude)
@@ -357,7 +323,7 @@ function utils.parseGPS(coordStr)
     return lat, lon
 end
 
--- *************************************************
+-- ==========================================================
 function utils.timeStamp(dateStrISO)
     if not dateStrISO or dateStrISO == "" then
         return nil
@@ -378,7 +344,7 @@ function utils.timeStamp(dateStrISO)
     return nil
 end
 
--- *************************************************
+-- ==========================================================
 function utils.formattedToISO(dateStr)
     if not dateStr or dateStr == "" then
         return nil
@@ -398,7 +364,7 @@ function utils.formattedToISO(dateStr)
     return LrDate.formatShortDateTime(t, "%Y-%m-%d %H:%M")
 end
 
--- *************************************************
+-- ==========================================================
 function utils.normaliseDateTime(dateStr)
     if not dateStr or dateStr == "" then
         return nil
@@ -419,7 +385,7 @@ function utils.normaliseDateTime(dateStr)
     return nil
 end
 
--- *************************************************
+-- ==========================================================
 function utils.findNode(xmlNode, nodeName)
     -- iteratively find nodeName in xmlNode
 
@@ -437,7 +403,7 @@ function utils.findNode(xmlNode, nodeName)
     return nil
 end
 
--- *************************************************
+-- ==========================================================
 function utils.fileExists(fName)
     local f = io.open(fName, "r")
     if f then
@@ -447,7 +413,7 @@ function utils.fileExists(fName)
     return false
 end
 
--- *************************************************
+-- ==========================================================
 function utils.stringtoTable(inString, delim)
     -- create table based on passed in delimited string
     local rtnTable = {}
@@ -461,7 +427,7 @@ function utils.stringtoTable(inString, delim)
     return rtnTable
 end
 
--- *************************************************
+-- ==========================================================
 function utils.tabletoString(inTable, delim)
     local rtnString = ""
     for ss, value in pairs(inTable) do
@@ -475,7 +441,7 @@ function utils.tabletoString(inTable, delim)
     return rtnString
 end
 
--- *************************************************
+-- ==========================================================
 function utils.tagParse(tag)
     -- parse hierarchical tag structure (delimted by |) into table of individual elements
     local tag_table = {}
@@ -485,20 +451,20 @@ function utils.tagParse(tag)
     return tag_table
 end
 
--- *************************************************
+-- ==========================================================
 function utils.handleError(logMsg, userErrorMsg)
     -- function to log errors and throw user errors
     log:error(logMsg)
     LrDialogs.showError(userErrorMsg)
 end
 
--- *************************************************
+-- ==========================================================
 function utils.cutApiKey(key)
     -- replace characters of private string with elipsis
     return string.sub(key, 1, 20) .. '...'
 end
 
--- *************************************************
+-- ==========================================================
 function utils.clean_spaces(text)
     --removes spaces from the front and back of passed in text
     text = string.gsub(text, "^%s*", "")
@@ -506,7 +472,7 @@ function utils.clean_spaces(text)
     return text
 end
 
--- *************************************************
+-- ==========================================================
 function utils.nilOrEmpty(val)
     -- check if val is nil or empty
 
@@ -526,12 +492,12 @@ function utils.nilOrEmpty(val)
     return false
 end
 
----- *************************************************
+---- ==========================================================
 function utils.nonEmpty(v)
     return (v ~= nil and v ~= "") and v or nil
 end
 
----- *************************************************
+---- ==========================================================
 function utils.GetKWHierarchy(kwHierarchy, thisKeyword, pos)
     -- build hierarchical list of parent keywords
     -- returns table of keywords with leaf node at pos 1 and each parent in subsequent positions
@@ -543,7 +509,7 @@ function utils.GetKWHierarchy(kwHierarchy, thisKeyword, pos)
     return (utils.GetKWHierarchy(kwHierarchy, thisKeyword:getParent(), pos))
 end
 
----- *************************************************
+---- ==========================================================
 function utils.GetKWfromHeirarchy(LrKeywords, kwStructure, logger)
     -- returns keyword from lowest element of hierarchical kwStructure (in form level1|level2|level3 ...)
 
@@ -567,7 +533,7 @@ function utils.GetKWfromHeirarchy(LrKeywords, kwStructure, logger)
     return thisKW
 end
 
--- *************************************************
+-- ==========================================================
 function utils.GetLrKeyword(LrKeywords, keywordName)
     -- recursive function to return keyword with name matching keywordName
     for _, thisKeyword in ipairs(LrKeywords) do
@@ -583,7 +549,7 @@ function utils.GetLrKeyword(LrKeywords, keywordName)
     return nil
 end
 
--- *************************************************
+-- ==========================================================
 function utils.checkKw(thisPhoto, searchKw)
     -- does image contain keyword - returns keyword  or nil
     -- searchKw is string containing keyword to search for
@@ -632,7 +598,7 @@ function utils.checkKw(thisPhoto, searchKw)
     return foundKW
 end
 
--- *************************************************
+-- ==========================================================
 function utils.checkTagUnique(tag, tagTable)
     -- look for string (tag) in table of strings(tags) and return true if found
 
@@ -644,349 +610,9 @@ function utils.checkTagUnique(tag, tagTable)
     return true
 end
 
--- *************************************************
-function utils.buildTagIndex(propertyTable)
-    -- build reverse index of tagIds to speed up tag processing
-    local pwTagTable = propertyTable.tagTable or {}
-    local index = {}
-    for _, pwTag in pairs(pwTagTable or {}) do
-        local pwTagName = pwTag.name_raw or pwTag.name or ""
-        local normalized = utils.normaliseWord(pwTagName)
-        if normalized ~= "" then
-            index[normalized] = pwTag.id
-        end
-    end
-    propertyTable._tagIndex = index
-end
-
--- *************************************************
-function utils.tagsToIds(propertyTable, tagString)
-    -- convert tagString to list of assoiciated tag ids
-    -- use _tagIndex which is a reverse lookup table created in utils.buildTagIndex(propertyTable) when tagTable is refreshed via PiwigoAPI.getTagList(propertyTable)
-    -- tagString = comma delimted list of tags for which we want the associated Piwigo Tag ID
-
-    local pwTagTable = propertyTable.tagTable or {}
-    local pwTagIndex = propertyTable._tagIndex or {}
-    local tagIdList = ""
-    local missingTags = {}
-
-    -- convert tagString to table
-    local tagTable = utils.stringtoTable(tagString, ",")
-    local tagIds = {}
-    for _, thisTag in pairs(tagTable) do
-        local tagId = ""
-        local foundTag = false
-        -- look for thisTag in pwTagTable - use pwTagIndex
-        local n_thisTag = utils.normaliseWord(thisTag)
-        local thisTagId = pwTagIndex[n_thisTag]
-        if thisTagId then
-            table.insert(tagIds, thisTagId)
-        else
-            table.insert(missingTags, thisTag)
-        end
-    end
-    tagIdList = table.concat(tagIds, ",")
-    return tagIdList, missingTags
-end
-
--- *************************************************
-function utils.BuildTagString(propertyTable, lrPhoto, collectionSettings)
-    -- build text string of keywords on lrPhoto - to be sent to Piwigo
-    -- respect LrC includeOnExport flag set in keyword tag editor
-    -- respect KwFullHierarchy and KwSynonyms set in publish manager settings
-    -- respect keyword filters set at publish service or collections level
-
-    -- set up custom export filters if set
-    local KwFullHierarchy = propertyTable.KwFullHierarchy
-    local KwSynonyms      = propertyTable.KwSynonyms
-    local excludePatterns = utils.parseFilterPatterns(propertyTable.KwFilterExclude)
-    local includePatterns = utils.parseFilterPatterns(propertyTable.KwFilterInclude)
-    if propertyTable.PWP_customAlbumSettings and collectionSettings and collectionSettings.enableCustom then
-        if collectionSettings then
-            if collectionSettings.KwFullHierarchy ~= nil then
-                KwFullHierarchy = collectionSettings.KwFullHierarchy
-            end
-            if collectionSettings.KwSynonyms ~= nil then
-                KwSynonyms = collectionSettings.KwSynonyms
-            end
-            if collectionSettings.KwFilterExclude then
-                excludePatterns = utils.parseFilterPatterns(collectionSettings.KwFilterExclude)
-            end
-            if collectionSettings.KwFilterInclude then
-                includePatterns = utils.parseFilterPatterns(collectionSettings.KwFilterInclude)
-            end
-        end
-    end
-
-    local hasIncludeRules = includePatterns and #includePatterns > 0
-    local hasExcludeRules = excludePatterns and #excludePatterns > 0
-    -- build tagTable which will contain the list of unique keywords to be sent to Piwigo
-    local tagTable = {}
-    for _, thisKeyword in ipairs(lrPhoto:getRawMetadata("keywords")) do
-        local kwHierarchy = utils.GetKWHierarchy({}, thisKeyword, 1) -- leaf at [1], parents upwards
-        local thisKwHierarchy = {}                                   -- will contain list of keywords to be sent to Piwigo for this kwHierarchy
-        local kwLevels = #kwHierarchy
-
-        -- Hierarchy-level filter result:
-        -- include if ANY level matches include rule (when include rules exist)
-        -- exclude if ANY level matches exclude rule
-        local hierarchyIncludeMatch = not hasIncludeRules
-        local hierarchyExcludeMatch = false
-
-        for kk = kwLevels, 1, -1 do
-            -- traverse the hierarchy from root down to leaf - this way we can check each level against filter rules and stop processing if any level fails filter criteria
-            local kwLevel = kwHierarchy[kk]
-            local kwAtts = kwLevel:getAttributes()
-            if kwAtts.includeOnExport then
-                -- this keyword is marked for export - so get name and synonyms and add to tagTable if they satisfy filter rules
-                local kwLevelName = kwLevel:getName()
-                -- evaluate filters against every hierarchy element
-                if hasIncludeRules and not hierarchyIncludeMatch then
-                    hierarchyIncludeMatch = utils.checkIncludeKeywordFilter(kwLevelName, includePatterns)
-                end
-                if hasExcludeRules and not hierarchyExcludeMatch then
-                    hierarchyExcludeMatch = utils.checkExcludeKeywordFilter(kwLevelName, excludePatterns)
-                end
-                local kwLevelSyn = kwLevel:getSynonyms()
-                if kk > 1 then
-                    if KwFullHierarchy then
-                        -- only process beyond leaf node if full hierarchy option is set
-                        table.insert(thisKwHierarchy, kwLevelName)
-                        if KwSynonyms then
-                            -- include Synonyms if option is set
-                            for _, syn in pairs(kwLevelSyn) do
-                                table.insert(thisKwHierarchy, syn)
-                            end
-                        end
-                    end
-                else
-                    -- leaf node - always include if export flag is set and it satisfies filter criteria
-                    table.insert(thisKwHierarchy, kwLevelName)
-                    if propertyTable.KwSynonyms then
-                        for _, syn in pairs(kwLevelSyn) do
-                            table.insert(thisKwHierarchy, syn)
-                        end
-                    end
-                end
-            end
-        end
-
-        local includeThisHierarchy = hierarchyIncludeMatch and (not hierarchyExcludeMatch)
-        -- add thisKwHierarchy to tagTable
-        if includeThisHierarchy then
-            for _, kw in ipairs(thisKwHierarchy) do
-                if utils.checkTagUnique(kw, tagTable) then
-                    table.insert(tagTable, kw)
-                end
-            end
-        end
-    end
 
 
-    -- tagString is comma delimited list of keywords to be sent to Piwigo - convert tagTable to string
-    local tagString = ""
-    tagString = utils.tabletoString(tagTable, ",")
-    return tagString
-end
-
--- *************************************************
-function utils.wildcardMatch(pattern, text)
-    -- match text against a wildcard pattern (* = any chars, ? = single char)
-    -- case-insensitive
-    -- log:info("utils.wildcardMatch - pattern: " .. pattern .. ", text: " .. text)
-    local p = pattern:lower()
-    local t = text:lower()
-    -- escape Lua magic characters except * and ?
-    p = p:gsub("([%.%+%-%^%$%(%)%%])", "%%%1")
-    p = p:gsub("%[", "%%[")
-    p = p:gsub("%]", "%%]")
-    -- convert wildcards to Lua patterns
-    p = p:gsub("%*", ".*")
-    p = p:gsub("%?", ".")
-    -- anchor the pattern
-    p = "^" .. p .. "$"
-    local match = t:match(p)
-    -- log:info("utils.wildcardMatch - match: " .. tostring(match))
-    return match ~= nil
-end
-
--- *************************************************
-function utils.parseFilterPatterns(filterString)
-    -- parse filter patterns string into a table (one rule per line, also accepts commas)
-    local patterns = {}
-    if not filterString or filterString == "" then
-        return patterns
-    end
-    for token in filterString:gmatch("[^\r\n,]+") do
-        local trimmed = utils.clean_spaces(token)
-        if trimmed ~= "" then
-            table.insert(patterns, trimmed)
-        end
-    end
-    return patterns
-end
-
--- *************************************************
-function utils.buildFilteredKeywordList(keywords, includePatterns, excludePatterns)
-    -- build list of keywords to send to Piwigo based on include/exclude patterns
-    -- keywords is a table of Class LrKeyword
-    local includeKeywords = {}
-
-    for _, kw in ipairs(keywords) do
-        local isAllowed = true
-        local kwName = kw:getName()
-        if excludePatterns and #excludePatterns > 0 then
-            for _, pat in ipairs(excludePatterns) do
-                if utils.wildcardMatch(pat, kwName) then
-                    isAllowed = false
-                    break
-                end
-            end
-        end
-        if isAllowed and includePatterns and #includePatterns > 0 then
-            local found = false
-            for _, pat in ipairs(includePatterns) do
-                if utils.wildcardMatch(pat, kwName) then
-                    found = true
-                    break
-                end
-            end
-            if not found then
-                isAllowed = false
-            end
-        end
-
-        if isAllowed then
-            table.insert(includeKeywords, kw)
-        end
-    end
-
-    return includeKeywords
-end
-
--- *************************************************
-function utils.checkIncludeKeywordFilter(kwName, includePatterns)
-    -- check if a  keyword satisfies include/exclude filter rules
-    -- returns: doInclude (bool), doExclude (bool)
-
-    local doInclude = false
-
-    --log:info("utils.checkIncludeKeywordFilter - kwName: " .. kwName)
-    -- check include rules first
-    if includePatterns and #includePatterns > 0 then
-        for _, pat in ipairs(includePatterns) do
-            if utils.wildcardMatch(pat, kwName) then
-                doInclude = true
-                break
-            end
-        end
-    else
-        -- if no include patterns set, then we want to include all keywords which are not excluded by the exclude patterns
-        doInclude = true
-    end
-
-
-
-    return doInclude
-end
-
--- *************************************************
-function utils.checkExcludeKeywordFilter(kwName, excludePatterns)
-    -- check if a  keyword satisfies include/exclude filter rules
-    -- returns: doInclude (bool), doExclude (bool)
-
-
-    local doExclude = false
-    --log:info("utils.checkExcludeKeywordFilter - kwName: " .. kwName)
-
-
-    -- check exclude rules
-    if excludePatterns and #excludePatterns > 0 then
-        for _, pat in ipairs(excludePatterns) do
-            if utils.wildcardMatch(pat, kwName) then
-                doExclude = true
-                break
-            end
-        end
-    end
-
-    return doExclude
-end
-
--- *************************************************
-function utils.getPhotoMetadata(publishSettings, lrPhoto, collectionSettings)
-    -- build set of metadata to be send to Piwigo
-    local metaData = {}
-
-    local useTitleFormat = publishSettings.mdTitle
-    local useCaptionFormat = publishSettings.mdDescription
-    if publishSettings.PWP_customAlbumSettings and collectionSettings then
-        if collectionSettings.mdTitle and collectionSettings.mdTitle ~= "" then
-            useTitleFormat = collectionSettings.mdTitle
-        end
-        if collectionSettings.mdDescription and collectionSettings.mdDescription ~= "" then
-            useCaptionFormat = collectionSettings.mdDescription
-        end
-    end
-
-    if useTitleFormat and useTitleFormat ~= "" then
-        metaData.Title = utils.setCustomMetadata(lrPhoto, useTitleFormat)
-    else
-        metaData.Title = lrPhoto:getFormattedMetadata("title") or ""
-    end
-
-    if useCaptionFormat and useCaptionFormat ~= "" then
-        metaData.Caption = utils.setCustomMetadata(lrPhoto, useCaptionFormat)
-    else
-        metaData.Caption = lrPhoto:getFormattedMetadata("caption") or ""
-    end
-
-    metaData.Creator = lrPhoto:getFormattedMetadata("creator") or ""
-    metaData.fileName = lrPhoto:getFormattedMetadata("fileName") or ""
-
-    -- find a populated date field
-    local dtOriginal = lrPhoto:getRawMetadata("dateTimeOriginal")
-    local dtDigitized = lrPhoto:getRawMetadata("dateTimeDigitized")
-    local dt = lrPhoto:getRawMetadata("dateTime")
-    local rawDate = nil
-    if dtOriginal and dtOriginal ~= 0 then
-        rawDate = dtOriginal
-    elseif dtDigitized and dtDigitized ~= 0 then
-        rawDate = dtDigitized
-    elseif dt and dt ~= 0 then
-        rawDate = dt
-    end
-    if not rawDate then
-        -- last try - get the source file creation date
-        local sourceFile = lrPhoto:getRawMetadata("path")
-        if LrFileUtils.exists(sourceFile) then
-            rawDate = LrFileUtils.fileAttributes(sourceFile).fileCreationDate
-        end
-    end
-    local useDate = LrDate.timeToUserFormat(rawDate, "%Y-%m-%d %H:%M:%S")
-    metaData.dateCreated = useDate or ""
-
-
-    metaData.tagString = utils.BuildTagString(publishSettings, lrPhoto, collectionSettings)
-
-    -- GPS coordinates
-    local gps = lrPhoto:getRawMetadata("gps")
-    if gps then
-        metaData.latitude = gps.latitude
-        metaData.longitude = gps.longitude
-    end
-    return metaData
-end
-
--- *************************************************
-local function normaliseId(id)
-    -- Normalise IDs for consistent comparison
-    if id == nil then return nil end
-    return tostring(id)
-end
-
-
--- *************************************************
+-- ==========================================================
 function utils.normaliseWord(word)
     -- Normalise Name for consistent comparison
     -- handles accents etc
@@ -1076,8 +702,547 @@ function utils.normaliseWord(word)
     return word
 end
 
+
 -- ************************************************
-function utils.getValidMetadataTokens()
+function utils.makePathKey(name)
+    -- trim
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+
+    -- normalize internal whitespace
+    name = name:gsub("%s+", " ")
+
+    -- replace path separator with lookalike or token
+    name = name:gsub("/", "∕") -- second / is a U+2215 division slash
+
+    return name
+end
+
+-- ==========================================================
+function utils.findPhotoInCollectionSet(pubCollOrSet, selPhoto)
+    -- recursivly search published collection set hierarchy for a photo and return publishedphoto object
+    --log:info("utils.findPhotoInCollectionSet - pubCollOrSet " .. pubCollOrSet:getName() .. ", selPhoto " .. selPhoto.localIdentifier)
+
+    if pubCollOrSet:type() == "LrPublishedCollection" then
+        --log:info("utils.findPhotoInCollectionSet - searching in LrPublishedCollection " .. pubCollOrSet:getName())
+        -- publishedcollection - look for photo
+        local publishedPhotos = pubCollOrSet:getPublishedPhotos()
+        local thisPubPhoto = nil
+        for p, pubPhoto in pairs(publishedPhotos) do
+            local thisPhoto = pubPhoto:getPhoto()
+            if thisPhoto.localIdentifier == selPhoto.localIdentifier then
+                thisPubPhoto = pubPhoto
+                return thisPubPhoto
+            end
+        end
+    end
+
+    if pubCollOrSet:type() == "LrPublishedCollectionSet" then
+        -- publishedcollectionset - Search child collections recursively
+        if pubCollOrSet:getChildCollections() then
+            --log:info("utils.findPhotoInCollectionSet - searching in child collections of " .. pubCollOrSet:getName())
+            local childColls = pubCollOrSet:getChildCollections()
+            if childColls then
+                for _, childCol in ipairs(childColls) do
+                    local thisPubPhoto = utils.findPhotoInCollectionSet(childCol, selPhoto)
+                    if thisPubPhoto then
+                        return thisPubPhoto
+                    end
+                end
+            end
+        end
+        -- search child collection sets
+        if pubCollOrSet:getChildCollectionSets() then
+            --log:info("utils.findPhotoInCollectionSet - searching in child collection sets of " .. pubCollOrSet:getName())
+            local childSets = pubCollOrSet:getChildCollectionSets()
+            if childSets then
+                for _, childSet in pairs(childSets) do
+                    local thisPubPhoto = utils.findPhotoInCollectionSet(childSet, selPhoto)
+                    if thisPubPhoto then
+                        return thisPubPhoto
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ==========================================================
+function utils.recursePubCollectionSets(collNode, allSets)
+    -- Recursively search for all published collection sets
+
+    if collNode:type() == 'LrPublishedCollectionSet' then
+        table.insert(allSets, collNode)
+    end
+
+    -- Search child sets recursively
+    if collNode:getChildCollectionSets() then
+        local collSets = collNode:getChildCollectionSets()
+        if collSets then
+            for _, set in ipairs(collSets) do
+                local thisSet = utils.recursePubCollectionSets(set, allSets)
+            end
+        end
+    end
+    return allSets
+end
+
+-- ==========================================================
+function utils.recursivePubCollectionSearchByRemoteID(collNode, findID)
+    -- Recursively search for a published collection or published collection set matching a given remoteId (string or number)
+
+    -- Check this collNode if it has a remote ID (only if collNode is a collection or set)
+    if collNode:type() == 'LrPublishedCollection' or collNode:type() == 'LrPublishedCollectionSet' then
+        local thisID = collNode:getRemoteId()
+        if thisID == findID then
+            return collNode
+        end
+    end
+    -- Search immediate child collections
+    local children = collNode:getChildCollections()
+    if children then
+        if children then
+            for _, coll in ipairs(children) do
+                local type = coll:type()
+                local thisID = coll:getRemoteId()
+                if thisID == findID then
+                    -- this collection matches
+                    return coll
+                end
+            end
+        end
+    end
+
+    -- Search child sets recursively
+    if collNode:getChildCollectionSets() then
+        local collSets = collNode:getChildCollectionSets()
+        if collSets then
+            for _, set in ipairs(collSets) do
+                local foundSet = utils.recursivePubCollectionSearchByRemoteID(set, findID)
+                if foundSet then
+                    -- this set matches
+                    return foundSet
+                end
+            end
+        end
+    end
+    -- nothing found
+    return nil
+end
+
+-- ==========================================================
+function utils.findPublishNodeByName(service, name)
+    -- call utils.recursiveSearch(service, normaliseId(name))
+    if not service or not name then
+        return nil
+    end
+    return utils.recursiveSearch(service, normaliseId(name))
+end
+
+-- ==========================================================
+-- http utils
+-- ==========================================================
+function utils.urlEncode(str)
+    -- urlencode a string
+
+    if str then
+        str = string.gsub(str, "\n", "\r\n")
+        str = string.gsub(str, "([^%w _%%%-%.~])",
+            function(c) return string.format("%%%02X", string.byte(c)) end)
+        str = string.gsub(str, " ", "+")
+    end
+    return str
+end
+
+-- ==========================================================
+function utils.buildGet(url, params)
+    -- Helper to build GET URL with params
+    local encoded = {}
+    for k, param in pairs(params) do
+        local name = utils.urlEncode(param.name) or ""
+        local value = utils.urlEncode(param.value) or ""
+        table.insert(encoded, name .. "=" .. value)
+    end
+    return url .. "&" .. table.concat(encoded, "&")
+end
+
+-- ==========================================================
+function utils.buildPost(params)
+    -- Helper to build urlencoded POST params
+    local post = {}
+    for k, v in pairs(params) do
+        table.insert(post, k .. "=" .. utils.urlEncode(v))
+    end
+    return table.concat(post, "&")
+end
+
+-- ==========================================================
+function utils.buildPostBodyFromParams(params)
+    -- Helper to build urlencoded POST params
+    -- take param table with name value pairs and return urlencoded string
+
+    local parts = {}
+    for _, pair in ipairs(params) do
+        local name  = utils.urlEncode(pair.name or "")
+        local value = utils.urlEncode(pair.value or "")
+        table.insert(parts, string.format("%s=%s", name, value))
+    end
+    return table.concat(parts, "&")
+end
+
+-- ==========================================================
+function utils.buildHeader(params)
+    -- Helper to build GET URL with params
+
+    --[[
+    local header = {}
+    for k, param in pairs(params) do
+        local name = param.name
+able.concat(post, "&")        local value = param.value
+        table.insert(header, name .. "=" ..value)
+    end
+    return table.concat(header, "&")
+    ]]
+    return params
+end
+
+-- ==========================================================
+function utils.mergeSplitCookies(headers)
+    -- fix issue where LrHttp splits headers on commas, breaking some date values in cookies
+
+    local merged = {}
+    local lastWasCookie = false
+
+    for _, h in ipairs(headers or {}) do
+        if h.field:lower() == "set-cookie" then
+            if lastWasCookie and h.value:match("^%s*%d%d%s") then
+                -- This looks like a continuation of an Expires date (e.g. "Thu, 01 Jan 1970...")
+                merged[#merged].value = merged[#merged].value .. ", " .. h.value
+            else
+                table.insert(merged, { field = h.field, value = h.value })
+            end
+            lastWasCookie = true
+        else
+            lastWasCookie = false
+        end
+    end
+
+    return merged
+end
+
+-- ==========================================================
+function utils.extract_cookies(raw)
+    -- Helper function to parse Set-Cookie headers into "key=value" pairs
+
+    local cookies = {}
+    -- Split by comma to separate multiple Set-Cookie headers
+    for _, cookieStr in ipairs(raw) do
+        -- A cookie string looks like: "SESSIONID=abc123; Path=/; HttpOnly"
+        local firstPart = cookieStr:match("^[^;]+") -- take only before first ";"
+        if firstPart then
+            local k, v = firstPart:match("^%s*([^=]+)=(.*)$")
+            if k and v then
+                cookies[k] = v
+            end
+        end
+    end
+    return cookies
+end
+
+-- ==========================================================
+function utils.getLogfilePath(filename)
+    -- get logfile path based on os and version
+
+    local macPath14 = LrPathUtils.getStandardFilePath('home') .. "/Library/Logs/Adobe/Lightroom/LrClassicLogs/"
+    local winPath14 = LrPathUtils.getStandardFilePath('home') ..
+        "\\AppData\\Local\\Adobe\\Lightroom\\Logs\\LrClassicLogs\\"
+    local macPathOld = LrPathUtils.getStandardFilePath('documents') .. "/LrClassicLogs/"
+    local winPathOld = LrPathUtils.getStandardFilePath('documents') .. "\\LrClassicLogs\\"
+
+    local lightroomVersion = LrApplication.versionTable()
+
+    if lightroomVersion.major >= 14 then
+        if MAC_ENV then
+            return macPath14 .. filename
+        else
+            return winPath14 .. filename
+        end
+    else
+        if MAC_ENV then
+            return macPathOld .. filename
+        else
+            return winPathOld .. filename
+        end
+    end
+end
+
+
+-- ==========================================================
+function utils.buildAlbumSummary(publishService)
+    -- Recursively build a tree of collection sets and collections with photo counts.
+    -- Returns a flat list of display nodes, each being either a "set" (parent) or "collection" (leaf).
+    -- Set nodes include aggregated sub-totals. Collection nodes include individual counts.
+    -- Returns: { nodes = { ... }, totals = {published, modified, new} }
+    --   node fields: type ("set"|"collection"), name, path, depth, published, modified, new
+
+    local nodes = {}
+    local totals = { published = 0, modified = 0, new = 0 }
+
+    local function countCollection(collection)
+        local published, modified, new = 0, 0, 0
+        local pubPhotos = collection:getPublishedPhotos()
+        for _, pubPhoto in ipairs(pubPhotos) do
+            local remoteId = pubPhoto:getRemoteId()
+            if not remoteId or remoteId == "" then
+                new = new + 1
+            elseif pubPhoto:getEditedFlag() then
+                modified = modified + 1
+            else
+                published = published + 1
+            end
+        end
+        return published, modified, new
+    end
+
+    local function collectFromSet(collectionSet, path, depth)
+        local name = collectionSet:getName()
+        local fullPath = path ~= "" and (path .. " / " .. name) or name
+        local setPub, setMod, setNew = 0, 0, 0
+        local childNodes = {}
+
+        -- Child collections
+        local childColls = collectionSet:getChildCollections()
+        if childColls then
+            for _, coll in ipairs(childColls) do
+                local p, m, n = countCollection(coll)
+                if p > 0 or m > 0 or n > 0 then
+                    table.insert(childNodes, {
+                        type = "collection",
+                        name = coll:getName(),
+                        path = fullPath .. " / " .. coll:getName(),
+                        depth = depth + 1,
+                        published = p,
+                        modified = m,
+                        new = n,
+                    })
+                    setPub = setPub + p
+                    setMod = setMod + m
+                    setNew = setNew + n
+                end
+            end
+        end
+
+        -- Child sets (recursive)
+        local childSets = collectionSet:getChildCollectionSets()
+        if childSets then
+            for _, childSet in ipairs(childSets) do
+                local subNodes, sp, sm, sn = collectFromSet(childSet, fullPath, depth + 1)
+                for _, node in ipairs(subNodes) do
+                    table.insert(childNodes, node)
+                end
+                setPub = setPub + sp
+                setMod = setMod + sm
+                setNew = setNew + sn
+            end
+        end
+
+        -- Only emit if this set has content
+        local result = {}
+        if setPub > 0 or setMod > 0 or setNew > 0 then
+            -- Insert set header with sub-totals
+            table.insert(result, {
+                type = "set",
+                name = name,
+                path = fullPath,
+                depth = depth,
+                published = setPub,
+                modified = setMod,
+                new = setNew,
+            })
+            -- Then all children
+            for _, node in ipairs(childNodes) do
+                table.insert(result, node)
+            end
+        end
+
+        return result, setPub, setMod, setNew
+    end
+
+    -- Root-level collections (no parent set)
+    local childColls = publishService:getChildCollections()
+    if childColls then
+        for _, coll in ipairs(childColls) do
+            local p, m, n = countCollection(coll)
+            if p > 0 or m > 0 or n > 0 then
+                table.insert(nodes, {
+                    type = "collection",
+                    name = coll:getName(),
+                    path = coll:getName(),
+                    depth = 0,
+                    published = p,
+                    modified = m,
+                    new = n,
+                })
+                totals.published = totals.published + p
+                totals.modified = totals.modified + m
+                totals.new = totals.new + n
+            end
+        end
+    end
+
+    -- Root-level sets
+    local childSets = publishService:getChildCollectionSets()
+    if childSets then
+        for _, set in ipairs(childSets) do
+            local subNodes, sp, sm, sn = collectFromSet(set, "", 0)
+            for _, node in ipairs(subNodes) do
+                table.insert(nodes, node)
+            end
+            totals.published = totals.published + sp
+            totals.modified = totals.modified + sm
+            totals.new = totals.new + sn
+        end
+    end
+
+    return { nodes = nodes, totals = totals }
+end
+
+
+-- ==========================================================
+-- D E P R E C A T E D   F U N C T I O N S
+-- ==========================================================
+
+-- ==========================================================
+-- Compare effective Lightroom resize-related export settings and report first difference.
+function utils.DEPRECATEDresizeSettingsDiffer(originalSettings, newSettings)
+    local keyDefs = {
+        { name = 'LR_size_doConstrain', type = 'bool' },
+        { name = 'LR_size_userWantsConstrain', type = 'bool' },
+        { name = 'LR_size_doNotEnlarge', type = 'bool', aliases = { 'LR_size_dontEnlarge' } },
+        { name = 'LR_size_maxWidth', type = 'number', aliases = { 'LR_size_maxW' } },
+        { name = 'LR_size_maxHeight', type = 'number', aliases = { 'LR_size_maxH' } },
+        { name = 'LR_size_percentage', type = 'number' },
+        { name = 'LR_size_resizeType', type = 'string' },
+        { name = 'LR_size_units', type = 'string' },
+    }
+
+    local function getValue(settings, keyDef)
+        local value = settings[keyDef.name]
+        if value == nil and keyDef.aliases then
+            for _, alias in ipairs(keyDef.aliases) do
+                value = settings[alias]
+                if value ~= nil then
+                    break
+                end
+            end
+        end
+        return value
+    end
+
+    for _, keyDef in ipairs(keyDefs) do
+        local originalRaw = getValue(originalSettings, keyDef)
+        local newRaw = getValue(newSettings, keyDef)
+        local originalValue = originalRaw
+        local newValue = newRaw
+
+        if keyDef.type == 'bool' then
+            originalValue = originalRaw and true or false
+            newValue = newRaw and true or false
+        elseif keyDef.type == 'number' then
+            originalValue = tonumber(originalRaw)
+            newValue = tonumber(newRaw)
+        else
+            originalValue = originalRaw ~= nil and tostring(originalRaw) or nil
+            newValue = newRaw ~= nil and tostring(newRaw) or nil
+        end
+
+        if originalValue ~= newValue then
+            return true, keyDef.name, originalRaw, newRaw
+        end
+    end
+
+    return false
+end
+
+-- ==========================================================
+function utils.DEPRECAED_pwBusyMessage(callingFunction, displayFunction)
+    -- display Piwigo Busy message
+
+    LrDialogs.message("Piwigo Publisher is busy. Please try " .. displayFunction .. " later.")
+end
+
+-- ==========================================================
+function utils.DEPRECATED_extractPwImageIdFromUrl(url, expectedHost)
+    -- Extracts the Piwigo image_id from a URL like "http://host/picture.php?/822/..."
+    -- Verifies that the URL matches the expected host
+    if not url or url == "" then return nil end
+    if expectedHost and not url:find(expectedHost, 1, true) then return nil end
+
+    local imageId = url:match("picture%.php%?/(%d+)")
+    return imageId
+end
+
+-- ==========================================================
+function utils.DEPRECATED_findExistingPwImageId(publishService, lrPhoto, excludeCollection)
+    -- Searches if this LR photo is already published in another collection of the same service
+    -- Returns the Piwigo remoteId if found, nil otherwise
+
+    -- excludeCollection is an optional parameter -
+    -- if provided, this collection will be skipped in the search to avoid finding the same photo in the current collection when checking for duplicates
+
+    local foundPubPhoto = nil
+    local foundPubCollection = nil
+    local pubPhotoExists = false
+    local excludeId = excludeCollection and excludeCollection.localIdentifier
+
+
+    local function searchInCollection(collection)
+        if foundPubPhoto then return end
+        if excludeId and collection.localIdentifier == excludeId then
+            -- skip excludeCollection
+            return
+        end
+
+        local pubPhotos = collection:getPublishedPhotos()
+        for _, pubPhoto in ipairs(pubPhotos) do
+            if pubPhoto:getPhoto().localIdentifier == lrPhoto.localIdentifier then
+                local rid = pubPhoto:getRemoteId()
+                if rid and rid ~= "" then
+                    foundPubPhoto = pubPhoto
+                    foundPubCollection = collection
+                    pubPhotoExists = true
+                    return
+                end
+            end
+        end
+    end
+
+    local function searchInSet(collectionSet)
+        if foundPubPhoto then return end
+        -- Search in child collections
+        local childColls = collectionSet:getChildCollections()
+        if childColls then
+            for _, coll in ipairs(childColls) do
+                searchInCollection(coll)
+                if foundPubPhoto then return end
+            end
+        end
+        -- Search in child sets (recursive)
+        local childSets = collectionSet:getChildCollectionSets()
+        if childSets then
+            for _, childSet in ipairs(childSets) do
+                searchInSet(childSet)
+                if foundPubPhoto then return end
+            end
+        end
+    end
+
+    -- Start search from service root
+    searchInSet(publishService)
+
+    return pubPhotoExists, foundPubPhoto, foundPubCollection
+end
+-- ************************************************
+function utils.DEPRECATED_getValidMetadataTokens()
     local formattedTokenTable = {
 
         -- Formatted metadata tokens
@@ -1305,23 +1470,7 @@ function utils.getValidMetadataTokens()
 end
 
 -- ************************************************
-local function safeGetMetadata(lrPhoto, key, mdType)
-    local value = key
-
-    if mdType == "F" then
-        value = lrPhoto:getFormattedMetadata(key)
-        return value
-    end
-    if mdType == "R" then
-        value = lrPhoto:getRawMetadata(key)
-        return value
-    end
-
-    return value
-end
-
--- ************************************************
-function utils.setCustomMetadata(lrPhoto, mdTemplate)
+function utils.DEPRECATED_setCustomMetadata(lrPhoto, mdTemplate)
     -- set custom metadata based on template string
     local metaStr = mdTemplate
     local formattedTokenTable, rawTokenTable = utils.getValidMetadataTokens()
@@ -1367,485 +1516,338 @@ function utils.setCustomMetadata(lrPhoto, mdTemplate)
     return metaStr
 end
 
--- ************************************************
-function utils.makePathKey(name)
-    -- trim
-    name = name:gsub("^%s+", ""):gsub("%s+$", "")
-
-    -- normalize internal whitespace
-    name = name:gsub("%s+", " ")
-
-    -- replace path separator with lookalike or token
-    name = name:gsub("/", "∕") -- second / is a U+2215 division slash
-
-    return name
+-- ==========================================================
+function utils.DEPRECATED_buildTagIndex(propertyTable)
+    -- build reverse index of tagIds to speed up tag processing
+    local pwTagTable = propertyTable.tagTable or {}
+    local index = {}
+    for _, pwTag in pairs(pwTagTable or {}) do
+        local pwTagName = pwTag.name_raw or pwTag.name or ""
+        local normalized = utils.normaliseWord(pwTagName)
+        if normalized ~= "" then
+            index[normalized] = pwTag.id
+        end
+    end
+    propertyTable._tagIndex = index
 end
 
--- *************************************************
-function utils.findPhotoInCollectionSet(pubCollOrSet, selPhoto)
-    -- recursivly search published collection set hierarchy for a photo and return publishedphoto object
-    --log:info("utils.findPhotoInCollectionSet - pubCollOrSet " .. pubCollOrSet:getName() .. ", selPhoto " .. selPhoto.localIdentifier)
+-- ==========================================================
+function utils.DEPRECATED_tagsToIds(propertyTable, tagString)
+    -- convert tagString to list of assoiciated tag ids
+    -- use _tagIndex which is a reverse lookup table created in utils.buildTagIndex(propertyTable) when tagTable is refreshed via PiwigoAPI.getTagList(propertyTable)
+    -- tagString = comma delimted list of tags for which we want the associated Piwigo Tag ID
 
-    if pubCollOrSet:type() == "LrPublishedCollection" then
-        --log:info("utils.findPhotoInCollectionSet - searching in LrPublishedCollection " .. pubCollOrSet:getName())
-        -- publishedcollection - look for photo
-        local publishedPhotos = pubCollOrSet:getPublishedPhotos()
-        local thisPubPhoto = nil
-        for p, pubPhoto in pairs(publishedPhotos) do
-            local thisPhoto = pubPhoto:getPhoto()
-            if thisPhoto.localIdentifier == selPhoto.localIdentifier then
-                thisPubPhoto = pubPhoto
-                return thisPubPhoto
+    local pwTagTable = propertyTable.tagTable or {}
+    local pwTagIndex = propertyTable._tagIndex or {}
+    local tagIdList = ""
+    local missingTags = {}
+
+    -- convert tagString to table
+    local tagTable = utils.stringtoTable(tagString, ",")
+    local tagIds = {}
+    for _, thisTag in pairs(tagTable) do
+        local tagId = ""
+        local foundTag = false
+        -- look for thisTag in pwTagTable - use pwTagIndex
+        local n_thisTag = utils.normaliseWord(thisTag)
+        local thisTagId = pwTagIndex[n_thisTag]
+        if thisTagId then
+            table.insert(tagIds, thisTagId)
+        else
+            table.insert(missingTags, thisTag)
+        end
+    end
+    tagIdList = table.concat(tagIds, ",")
+    return tagIdList, missingTags
+end
+
+-- ==========================================================
+function utils.DEPRECATED_BuildTagString(propertyTable, lrPhoto, collectionSettings)
+    -- build text string of keywords on lrPhoto - to be sent to Piwigo
+    -- respect LrC includeOnExport flag set in keyword tag editor
+    -- respect KwFullHierarchy and KwSynonyms set in publish manager settings
+    -- respect keyword filters set at publish service or collections level
+
+    -- set up custom export filters if set
+    local KwFullHierarchy = propertyTable.KwFullHierarchy
+    local KwSynonyms      = propertyTable.KwSynonyms
+    local excludePatterns = utils.parseFilterPatterns(propertyTable.KwFilterExclude)
+    local includePatterns = utils.parseFilterPatterns(propertyTable.KwFilterInclude)
+    if propertyTable.PWP_customAlbumSettings and collectionSettings and collectionSettings.enableCustom then
+        if collectionSettings then
+            if collectionSettings.KwFullHierarchy ~= nil then
+                KwFullHierarchy = collectionSettings.KwFullHierarchy
+            end
+            if collectionSettings.KwSynonyms ~= nil then
+                KwSynonyms = collectionSettings.KwSynonyms
+            end
+            if collectionSettings.KwFilterExclude then
+                excludePatterns = utils.parseFilterPatterns(collectionSettings.KwFilterExclude)
+            end
+            if collectionSettings.KwFilterInclude then
+                includePatterns = utils.parseFilterPatterns(collectionSettings.KwFilterInclude)
             end
         end
     end
 
-    if pubCollOrSet:type() == "LrPublishedCollectionSet" then
-        -- publishedcollectionset - Search child collections recursively
-        if pubCollOrSet:getChildCollections() then
-            --log:info("utils.findPhotoInCollectionSet - searching in child collections of " .. pubCollOrSet:getName())
-            local childColls = pubCollOrSet:getChildCollections()
-            if childColls then
-                for _, childCol in ipairs(childColls) do
-                    local thisPubPhoto = utils.findPhotoInCollectionSet(childCol, selPhoto)
-                    if thisPubPhoto then
-                        return thisPubPhoto
+    local hasIncludeRules = includePatterns and #includePatterns > 0
+    local hasExcludeRules = excludePatterns and #excludePatterns > 0
+    -- build tagTable which will contain the list of unique keywords to be sent to Piwigo
+    local tagTable = {}
+    for _, thisKeyword in ipairs(lrPhoto:getRawMetadata("keywords")) do
+        local kwHierarchy = utils.GetKWHierarchy({}, thisKeyword, 1) -- leaf at [1], parents upwards
+        local thisKwHierarchy = {}                                   -- will contain list of keywords to be sent to Piwigo for this kwHierarchy
+        local kwLevels = #kwHierarchy
+
+        -- Hierarchy-level filter result:
+        -- include if ANY level matches include rule (when include rules exist)
+        -- exclude if ANY level matches exclude rule
+        local hierarchyIncludeMatch = not hasIncludeRules
+        local hierarchyExcludeMatch = false
+
+        for kk = kwLevels, 1, -1 do
+            -- traverse the hierarchy from root down to leaf - this way we can check each level against filter rules and stop processing if any level fails filter criteria
+            local kwLevel = kwHierarchy[kk]
+            local kwAtts = kwLevel:getAttributes()
+            if kwAtts.includeOnExport then
+                -- this keyword is marked for export - so get name and synonyms and add to tagTable if they satisfy filter rules
+                local kwLevelName = kwLevel:getName()
+                -- evaluate filters against every hierarchy element
+                if hasIncludeRules and not hierarchyIncludeMatch then
+                    hierarchyIncludeMatch = utils.checkIncludeKeywordFilter(kwLevelName, includePatterns)
+                end
+                if hasExcludeRules and not hierarchyExcludeMatch then
+                    hierarchyExcludeMatch = utils.checkExcludeKeywordFilter(kwLevelName, excludePatterns)
+                end
+                local kwLevelSyn = kwLevel:getSynonyms()
+                if kk > 1 then
+                    if KwFullHierarchy then
+                        -- only process beyond leaf node if full hierarchy option is set
+                        table.insert(thisKwHierarchy, kwLevelName)
+                        if KwSynonyms then
+                            -- include Synonyms if option is set
+                            for _, syn in pairs(kwLevelSyn) do
+                                table.insert(thisKwHierarchy, syn)
+                            end
+                        end
+                    end
+                else
+                    -- leaf node - always include if export flag is set and it satisfies filter criteria
+                    table.insert(thisKwHierarchy, kwLevelName)
+                    if propertyTable.KwSynonyms then
+                        for _, syn in pairs(kwLevelSyn) do
+                            table.insert(thisKwHierarchy, syn)
+                        end
                     end
                 end
             end
         end
-        -- search child collection sets
-        if pubCollOrSet:getChildCollectionSets() then
-            --log:info("utils.findPhotoInCollectionSet - searching in child collection sets of " .. pubCollOrSet:getName())
-            local childSets = pubCollOrSet:getChildCollectionSets()
-            if childSets then
-                for _, childSet in pairs(childSets) do
-                    local thisPubPhoto = utils.findPhotoInCollectionSet(childSet, selPhoto)
-                    if thisPubPhoto then
-                        return thisPubPhoto
-                    end
-                end
-            end
-        end
-    end
-end
 
--- *************************************************
-function utils.recursePubCollectionSets(collNode, allSets)
-    -- Recursively search for all published collection sets
-
-    if collNode:type() == 'LrPublishedCollectionSet' then
-        table.insert(allSets, collNode)
-    end
-
-    -- Search child sets recursively
-    if collNode:getChildCollectionSets() then
-        local collSets = collNode:getChildCollectionSets()
-        if collSets then
-            for _, set in ipairs(collSets) do
-                local thisSet = utils.recursePubCollectionSets(set, allSets)
-            end
-        end
-    end
-    return allSets
-end
-
--- *************************************************
-function utils.recursivePubCollectionSearchByRemoteID(collNode, findID)
-    -- Recursively search for a published collection or published collection set matching a given remoteId (string or number)
-
-    -- Check this collNode if it has a remote ID (only if collNode is a collection or set)
-    if collNode:type() == 'LrPublishedCollection' or collNode:type() == 'LrPublishedCollectionSet' then
-        local thisID = collNode:getRemoteId()
-        if thisID == findID then
-            return collNode
-        end
-    end
-    -- Search immediate child collections
-    local children = collNode:getChildCollections()
-    if children then
-        if children then
-            for _, coll in ipairs(children) do
-                local type = coll:type()
-                local thisID = coll:getRemoteId()
-                if thisID == findID then
-                    -- this collection matches
-                    return coll
+        local includeThisHierarchy = hierarchyIncludeMatch and (not hierarchyExcludeMatch)
+        -- add thisKwHierarchy to tagTable
+        if includeThisHierarchy then
+            for _, kw in ipairs(thisKwHierarchy) do
+                if utils.checkTagUnique(kw, tagTable) then
+                    table.insert(tagTable, kw)
                 end
             end
         end
     end
 
-    -- Search child sets recursively
-    if collNode:getChildCollectionSets() then
-        local collSets = collNode:getChildCollectionSets()
-        if collSets then
-            for _, set in ipairs(collSets) do
-                local foundSet = utils.recursivePubCollectionSearchByRemoteID(set, findID)
-                if foundSet then
-                    -- this set matches
-                    return foundSet
+
+    -- tagString is comma delimited list of keywords to be sent to Piwigo - convert tagTable to string
+    local tagString = ""
+    tagString = utils.tabletoString(tagTable, ",")
+    return tagString
+end
+
+-- ==========================================================
+function utils.DEPRECATED_wildcardMatch(pattern, text)
+    -- match text against a wildcard pattern (* = any chars, ? = single char)
+    -- case-insensitive
+    -- log:info("utils.wildcardMatch - pattern: " .. pattern .. ", text: " .. text)
+    local p = pattern:lower()
+    local t = text:lower()
+    -- escape Lua magic characters except * and ?
+    p = p:gsub("([%.%+%-%^%$%(%)%%])", "%%%1")
+    p = p:gsub("%[", "%%[")
+    p = p:gsub("%]", "%%]")
+    -- convert wildcards to Lua patterns
+    p = p:gsub("%*", ".*")
+    p = p:gsub("%?", ".")
+    -- anchor the pattern
+    p = "^" .. p .. "$"
+    local match = t:match(p)
+    -- log:info("utils.wildcardMatch - match: " .. tostring(match))
+    return match ~= nil
+end
+
+-- ==========================================================
+function utils.DEPRECATED_parseFilterPatterns(filterString)
+    -- parse filter patterns string into a table (one rule per line, also accepts commas)
+    local patterns = {}
+    if not filterString or filterString == "" then
+        return patterns
+    end
+    for token in filterString:gmatch("[^\r\n,]+") do
+        local trimmed = utils.clean_spaces(token)
+        if trimmed ~= "" then
+            table.insert(patterns, trimmed)
+        end
+    end
+    return patterns
+end
+
+-- ==========================================================
+function utils.DEPRECATED_buildFilteredKeywordList(keywords, includePatterns, excludePatterns)
+    -- build list of keywords to send to Piwigo based on include/exclude patterns
+    -- keywords is a table of Class LrKeyword
+    local includeKeywords = {}
+
+    for _, kw in ipairs(keywords) do
+        local isAllowed = true
+        local kwName = kw:getName()
+        if excludePatterns and #excludePatterns > 0 then
+            for _, pat in ipairs(excludePatterns) do
+                if utils.wildcardMatch(pat, kwName) then
+                    isAllowed = false
+                    break
                 end
             end
         end
-    end
-    -- nothing found
-    return nil
-end
-
--- *************************************************
-function utils.findPublishNodeByName(service, name)
-    -- call utils.recursiveSearch(service, normaliseId(name))
-    if not service or not name then
-        return nil
-    end
-    return utils.recursiveSearch(service, normaliseId(name))
-end
-
--- *************************************************
--- http utils
--- *************************************************
-function utils.urlEncode(str)
-    -- urlencode a string
-
-    if str then
-        str = string.gsub(str, "\n", "\r\n")
-        str = string.gsub(str, "([^%w _%%%-%.~])",
-            function(c) return string.format("%%%02X", string.byte(c)) end)
-        str = string.gsub(str, " ", "+")
-    end
-    return str
-end
-
--- *************************************************
-function utils.buildGet(url, params)
-    -- Helper to build GET URL with params
-    local encoded = {}
-    for k, param in pairs(params) do
-        local name = utils.urlEncode(param.name) or ""
-        local value = utils.urlEncode(param.value) or ""
-        table.insert(encoded, name .. "=" .. value)
-    end
-    return url .. "&" .. table.concat(encoded, "&")
-end
-
--- *************************************************
-function utils.buildPost(params)
-    -- Helper to build urlencoded POST params
-    local post = {}
-    for k, v in pairs(params) do
-        table.insert(post, k .. "=" .. utils.urlEncode(v))
-    end
-    return table.concat(post, "&")
-end
-
--- *************************************************
-function utils.buildPostBodyFromParams(params)
-    -- Helper to build urlencoded POST params
-    -- take param table with name value pairs and return urlencoded string
-
-    local parts = {}
-    for _, pair in ipairs(params) do
-        local name  = utils.urlEncode(pair.name or "")
-        local value = utils.urlEncode(pair.value or "")
-        table.insert(parts, string.format("%s=%s", name, value))
-    end
-    return table.concat(parts, "&")
-end
-
--- *************************************************
-function utils.buildHeader(params)
-    -- Helper to build GET URL with params
-
-    --[[
-    local header = {}
-    for k, param in pairs(params) do
-        local name = param.name
-able.concat(post, "&")        local value = param.value
-        table.insert(header, name .. "=" ..value)
-    end
-    return table.concat(header, "&")
-    ]]
-    return params
-end
-
--- *************************************************
-function utils.mergeSplitCookies(headers)
-    -- fix issue where LrHttp splits headers on commas, breaking some date values in cookies
-
-    local merged = {}
-    local lastWasCookie = false
-
-    for _, h in ipairs(headers or {}) do
-        if h.field:lower() == "set-cookie" then
-            if lastWasCookie and h.value:match("^%s*%d%d%s") then
-                -- This looks like a continuation of an Expires date (e.g. "Thu, 01 Jan 1970...")
-                merged[#merged].value = merged[#merged].value .. ", " .. h.value
-            else
-                table.insert(merged, { field = h.field, value = h.value })
+        if isAllowed and includePatterns and #includePatterns > 0 then
+            local found = false
+            for _, pat in ipairs(includePatterns) do
+                if utils.wildcardMatch(pat, kwName) then
+                    found = true
+                    break
+                end
             end
-            lastWasCookie = true
-        else
-            lastWasCookie = false
+            if not found then
+                isAllowed = false
+            end
+        end
+
+        if isAllowed then
+            table.insert(includeKeywords, kw)
         end
     end
 
-    return merged
+    return includeKeywords
 end
 
--- *************************************************
-function utils.extract_cookies(raw)
-    -- Helper function to parse Set-Cookie headers into "key=value" pairs
+-- ==========================================================
+function utils.DEPRECATED_checkIncludeKeywordFilter(kwName, includePatterns)
+    -- check if a  keyword satisfies include/exclude filter rules
+    -- returns: doInclude (bool), doExclude (bool)
 
-    local cookies = {}
-    -- Split by comma to separate multiple Set-Cookie headers
-    for _, cookieStr in ipairs(raw) do
-        -- A cookie string looks like: "SESSIONID=abc123; Path=/; HttpOnly"
-        local firstPart = cookieStr:match("^[^;]+") -- take only before first ";"
-        if firstPart then
-            local k, v = firstPart:match("^%s*([^=]+)=(.*)$")
-            if k and v then
-                cookies[k] = v
+    local doInclude = false
+
+    --log:info("utils.checkIncludeKeywordFilter - kwName: " .. kwName)
+    -- check include rules first
+    if includePatterns and #includePatterns > 0 then
+        for _, pat in ipairs(includePatterns) do
+            if utils.wildcardMatch(pat, kwName) then
+                doInclude = true
+                break
             end
-        end
-    end
-    return cookies
-end
-
--- *************************************************
-function utils.getLogfilePath()
-    -- get logfile path based on os and version
-    local filename = 'PiwigoPublishPlugin.log'
-    local macPath14 = LrPathUtils.getStandardFilePath('home') .. "/Library/Logs/Adobe/Lightroom/LrClassicLogs/"
-    local winPath14 = LrPathUtils.getStandardFilePath('home') ..
-        "\\AppData\\Local\\Adobe\\Lightroom\\Logs\\LrClassicLogs\\"
-    local macPathOld = LrPathUtils.getStandardFilePath('documents') .. "/LrClassicLogs/"
-    local winPathOld = LrPathUtils.getStandardFilePath('documents') .. "\\LrClassicLogs\\"
-
-    local lightroomVersion = LrApplication.versionTable()
-
-    if lightroomVersion.major >= 14 then
-        if MAC_ENV then
-            return macPath14 .. filename
-        else
-            return winPath14 .. filename
         end
     else
-        if MAC_ENV then
-            return macPathOld .. filename
-        else
-            return winPathOld .. filename
-        end
+        -- if no include patterns set, then we want to include all keywords which are not excluded by the exclude patterns
+        doInclude = true
     end
+
+
+
+    return doInclude
 end
 
--- *************************************************
-function utils.pwBusyMessage(callingFunction, displayFunction)
-    -- display Piwigo Busy message
+-- ==========================================================
+function utils.DEPRECATED_checkExcludeKeywordFilter(kwName, excludePatterns)
+    -- check if a  keyword satisfies include/exclude filter rules
+    -- returns: doInclude (bool), doExclude (bool)
 
-    LrDialogs.message("Piwigo Publisher is busy. Please try " .. displayFunction .. " later.")
+
+    local doExclude = false
+    --log:info("utils.checkExcludeKeywordFilter - kwName: " .. kwName)
+
+
+    -- check exclude rules
+    if excludePatterns and #excludePatterns > 0 then
+        for _, pat in ipairs(excludePatterns) do
+            if utils.wildcardMatch(pat, kwName) then
+                doExclude = true
+                break
+            end
+        end
+    end
+
+    return doExclude
 end
 
--- *************************************************
-function utils.extractPwImageIdFromUrl(url, expectedHost)
-    -- Extracts the Piwigo image_id from a URL like "http://host/picture.php?/822/..."
-    -- Verifies that the URL matches the expected host
-    if not url or url == "" then return nil end
-    if expectedHost and not url:find(expectedHost, 1, true) then return nil end
+-- ==========================================================
+function utils.DEPRECATED_getPhotoMetadata(publishSettings, lrPhoto, collectionSettings)
+    -- build set of metadata to be send to Piwigo
+    local metaData = {}
 
-    local imageId = url:match("picture%.php%?/(%d+)")
-    return imageId
-end
-
--- *************************************************
-function utils.findExistingPwImageId(publishService, lrPhoto, excludeCollection)
-    -- Searches if this LR photo is already published in another collection of the same service
-    -- Returns the Piwigo remoteId if found, nil otherwise
-
-    -- excludeCollection is an optional parameter -
-    -- if provided, this collection will be skipped in the search to avoid finding the same photo in the current collection when checking for duplicates
-
-    local foundPubPhoto = nil
-    local foundPubCollection = nil
-    local pubPhotoExists = false
-    local excludeId = excludeCollection and excludeCollection.localIdentifier
-
-
-    local function searchInCollection(collection)
-        if foundPubPhoto then return end
-        if excludeId and collection.localIdentifier == excludeId then
-            -- skip excludeCollection
-            return
+    local useTitleFormat = publishSettings.mdTitle
+    local useCaptionFormat = publishSettings.mdDescription
+    if publishSettings.PWP_customAlbumSettings and collectionSettings then
+        if collectionSettings.mdTitle and collectionSettings.mdTitle ~= "" then
+            useTitleFormat = collectionSettings.mdTitle
         end
-
-        local pubPhotos = collection:getPublishedPhotos()
-        for _, pubPhoto in ipairs(pubPhotos) do
-            if pubPhoto:getPhoto().localIdentifier == lrPhoto.localIdentifier then
-                local rid = pubPhoto:getRemoteId()
-                if rid and rid ~= "" then
-                    foundPubPhoto = pubPhoto
-                    foundPubCollection = collection
-                    pubPhotoExists = true
-                    return
-                end
-            end
+        if collectionSettings.mdDescription and collectionSettings.mdDescription ~= "" then
+            useCaptionFormat = collectionSettings.mdDescription
         end
     end
 
-    local function searchInSet(collectionSet)
-        if foundPubPhoto then return end
-        -- Search in child collections
-        local childColls = collectionSet:getChildCollections()
-        if childColls then
-            for _, coll in ipairs(childColls) do
-                searchInCollection(coll)
-                if foundPubPhoto then return end
-            end
-        end
-        -- Search in child sets (recursive)
-        local childSets = collectionSet:getChildCollectionSets()
-        if childSets then
-            for _, childSet in ipairs(childSets) do
-                searchInSet(childSet)
-                if foundPubPhoto then return end
-            end
-        end
+    if useTitleFormat and useTitleFormat ~= "" then
+        metaData.Title = utils.setCustomMetadata(lrPhoto, useTitleFormat)
+    else
+        metaData.Title = lrPhoto:getFormattedMetadata("title") or ""
     end
 
-    -- Start search from service root
-    searchInSet(publishService)
-
-    return pubPhotoExists, foundPubPhoto, foundPubCollection
-end
-
--- *************************************************
-function utils.buildAlbumSummary(publishService)
-    -- Recursively build a tree of collection sets and collections with photo counts.
-    -- Returns a flat list of display nodes, each being either a "set" (parent) or "collection" (leaf).
-    -- Set nodes include aggregated sub-totals. Collection nodes include individual counts.
-    -- Returns: { nodes = { ... }, totals = {published, modified, new} }
-    --   node fields: type ("set"|"collection"), name, path, depth, published, modified, new
-
-    local nodes = {}
-    local totals = { published = 0, modified = 0, new = 0 }
-
-    local function countCollection(collection)
-        local published, modified, new = 0, 0, 0
-        local pubPhotos = collection:getPublishedPhotos()
-        for _, pubPhoto in ipairs(pubPhotos) do
-            local remoteId = pubPhoto:getRemoteId()
-            if not remoteId or remoteId == "" then
-                new = new + 1
-            elseif pubPhoto:getEditedFlag() then
-                modified = modified + 1
-            else
-                published = published + 1
-            end
-        end
-        return published, modified, new
+    if useCaptionFormat and useCaptionFormat ~= "" then
+        metaData.Caption = utils.setCustomMetadata(lrPhoto, useCaptionFormat)
+    else
+        metaData.Caption = lrPhoto:getFormattedMetadata("caption") or ""
     end
 
-    local function collectFromSet(collectionSet, path, depth)
-        local name = collectionSet:getName()
-        local fullPath = path ~= "" and (path .. " / " .. name) or name
-        local setPub, setMod, setNew = 0, 0, 0
-        local childNodes = {}
+    metaData.Creator = lrPhoto:getFormattedMetadata("creator") or ""
+    metaData.fileName = lrPhoto:getFormattedMetadata("fileName") or ""
 
-        -- Child collections
-        local childColls = collectionSet:getChildCollections()
-        if childColls then
-            for _, coll in ipairs(childColls) do
-                local p, m, n = countCollection(coll)
-                if p > 0 or m > 0 or n > 0 then
-                    table.insert(childNodes, {
-                        type = "collection",
-                        name = coll:getName(),
-                        path = fullPath .. " / " .. coll:getName(),
-                        depth = depth + 1,
-                        published = p,
-                        modified = m,
-                        new = n,
-                    })
-                    setPub = setPub + p
-                    setMod = setMod + m
-                    setNew = setNew + n
-                end
-            end
-        end
-
-        -- Child sets (recursive)
-        local childSets = collectionSet:getChildCollectionSets()
-        if childSets then
-            for _, childSet in ipairs(childSets) do
-                local subNodes, sp, sm, sn = collectFromSet(childSet, fullPath, depth + 1)
-                for _, node in ipairs(subNodes) do
-                    table.insert(childNodes, node)
-                end
-                setPub = setPub + sp
-                setMod = setMod + sm
-                setNew = setNew + sn
-            end
-        end
-
-        -- Only emit if this set has content
-        local result = {}
-        if setPub > 0 or setMod > 0 or setNew > 0 then
-            -- Insert set header with sub-totals
-            table.insert(result, {
-                type = "set",
-                name = name,
-                path = fullPath,
-                depth = depth,
-                published = setPub,
-                modified = setMod,
-                new = setNew,
-            })
-            -- Then all children
-            for _, node in ipairs(childNodes) do
-                table.insert(result, node)
-            end
-        end
-
-        return result, setPub, setMod, setNew
+    -- find a populated date field
+    local dtOriginal = lrPhoto:getRawMetadata("dateTimeOriginal")
+    local dtDigitized = lrPhoto:getRawMetadata("dateTimeDigitized")
+    local dt = lrPhoto:getRawMetadata("dateTime")
+    local rawDate = nil
+    if dtOriginal and dtOriginal ~= 0 then
+        rawDate = dtOriginal
+    elseif dtDigitized and dtDigitized ~= 0 then
+        rawDate = dtDigitized
+    elseif dt and dt ~= 0 then
+        rawDate = dt
     end
-
-    -- Root-level collections (no parent set)
-    local childColls = publishService:getChildCollections()
-    if childColls then
-        for _, coll in ipairs(childColls) do
-            local p, m, n = countCollection(coll)
-            if p > 0 or m > 0 or n > 0 then
-                table.insert(nodes, {
-                    type = "collection",
-                    name = coll:getName(),
-                    path = coll:getName(),
-                    depth = 0,
-                    published = p,
-                    modified = m,
-                    new = n,
-                })
-                totals.published = totals.published + p
-                totals.modified = totals.modified + m
-                totals.new = totals.new + n
-            end
+    if not rawDate then
+        -- last try - get the source file creation date
+        local sourceFile = lrPhoto:getRawMetadata("path")
+        if LrFileUtils.exists(sourceFile) then
+            rawDate = LrFileUtils.fileAttributes(sourceFile).fileCreationDate
         end
     end
+    local useDate = LrDate.timeToUserFormat(rawDate, "%Y-%m-%d %H:%M:%S")
+    metaData.dateCreated = useDate or ""
 
-    -- Root-level sets
-    local childSets = publishService:getChildCollectionSets()
-    if childSets then
-        for _, set in ipairs(childSets) do
-            local subNodes, sp, sm, sn = collectFromSet(set, "", 0)
-            for _, node in ipairs(subNodes) do
-                table.insert(nodes, node)
-            end
-            totals.published = totals.published + sp
-            totals.modified = totals.modified + sm
-            totals.new = totals.new + sn
-        end
+
+    metaData.tagString = utils.BuildTagString(publishSettings, lrPhoto, collectionSettings)
+
+    -- GPS coordinates
+    local gps = lrPhoto:getRawMetadata("gps")
+    if gps then
+        metaData.latitude = gps.latitude
+        metaData.longitude = gps.longitude
     end
-
-    return { nodes = nodes, totals = totals }
+    return metaData
 end
 
 return utils

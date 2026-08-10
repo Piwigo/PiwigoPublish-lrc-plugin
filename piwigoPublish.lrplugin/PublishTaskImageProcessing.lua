@@ -161,7 +161,7 @@ local function getCustomRenderDecision(propertyTable, collectionSettings)
     end
 
     local overrideSettings = buildCustomOverrideSettings(sourceSettings, collectionSettings)
-    local settingsDiffer, changedKey, originalValue, newValue = utils.resizeSettingsDiffer(sourceSettings,
+    local settingsDiffer, changedKey, originalValue, newValue = pwFunctions.resizeSettingsDiffer(sourceSettings,
         overrideSettings)
 
     rtnStatus.sourceSettings = sourceSettings
@@ -577,7 +577,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                 if not existingPwImageId then
                     log:info("DEBUG multi-album: metadata empty, search cross-collection...")
 
-                    pubPhotoExists, foundPubPhoto, foundPubCollection = utils.findExistingPwImageId(publishService,
+                    pubPhotoExists, foundPubPhoto, foundPubCollection = pwFunctions.findExistingPwImageId(publishService,
                         lrPhoto,
                         publishedCollection)
                     if pubPhotoExists then
@@ -949,7 +949,7 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
                     -- but same LrC image may still be in other albums and published as a different image on Piwigo (no album association)
                     -- so look for that and set metadata accordingly
 
-                    local pubPhotoExists, foundPubPhoto, foundPubCollection = utils.findExistingPwImageId(publishService,
+                    local pubPhotoExists, foundPubPhoto, foundPubCollection = pwFunctions.findExistingPwImageId(publishService,
                         thisLrPhoto,
                         publishedCollection)
 
@@ -1047,7 +1047,7 @@ function PublishTaskImageProcessing.getCommentsFromPublishedCollection(publishSe
     local serviceId = publishService.localIdentifier
     -- check serviceState.PiwigoBusy flag
     if serviceState.PiwigoBusy then
-        utils.pwBusyMessage("PublishTaskImageProcessing.getCommentsFromPublishedCollection", "Sync Comments")
+        pwFunctions.pwBusyMessage("PublishTaskImageProcessing.getCommentsFromPublishedCollection", "Sync Comments")
         return
     end
 

@@ -628,7 +628,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
     -- serviceState is a global table containing publishService specific statusData
     local serviceState = PWStatusManager.getServiceState(publishService)
     if serviceState.PiwigoBusy then
-        -- pwigo processing another request - throw error
+        -- pwigo processing another request - throw error to stop delete and let user try again later
         error("Piwigo Publisher is busy. Please try later.")
     end
 
