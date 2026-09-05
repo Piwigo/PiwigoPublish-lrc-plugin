@@ -1080,7 +1080,7 @@ function pwAPI.uploadAsset(host, apikey, upload_file_path, metaData, upload_meta
         end
     end
 
-    local file_type = df.get_filetype(upload_file_path)
+    local file_type = LrPathUtils.extension(upload_file_path):lower()
     local contentType = ""
     if file_type == "png" then
         contentType = "image/png"
