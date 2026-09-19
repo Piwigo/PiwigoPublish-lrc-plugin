@@ -20,7 +20,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ]]
 
-local PWIMportService = {}
+local PWImportService = {}
 
 local SPECIAL_PREFIX = "※" -- U+203B Reference Mark used by another plugin to identify super collections
 
@@ -893,11 +893,11 @@ local function importServicePrelim(propertyTable, thisService, impService)
 end
 
 -- *************************************************
-function PWIMportService.selectService(propertyTable)
+function PWImportService.selectService(propertyTable)
     -- start of clone service function
     local foundService, thisService = PiwigoAPI.getPublishService(propertyTable)
     if not foundService or not thisService then
-        log:info("PWIMportService.selectService - cannot find this Publish Service")
+        log:info("PWImportService.selectService - cannot find this Publish Service")
         return false
     end
     local catalog = LrApplication.activeCatalog()
@@ -1025,4 +1025,4 @@ function PWIMportService.selectService(propertyTable)
 end
 
 -- *************************************************
-return PWIMportService
+return PWImportService
