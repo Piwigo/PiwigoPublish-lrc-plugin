@@ -29,6 +29,48 @@ local pwFunctions = {}
 -- L O C A L   F U N C T I O N S
 -- ==========================================================
 
+-- ==========================================================
+
+
+-- ==========================================================
+local function readAlbumSettings(coll, isSet)
+    -- LrPublishedCollection and LrPublishedCollectionSet expose settings via
+    -- different accessors -- normalise that here.
+    if isSet then
+        return coll:getCollectionSetInfoSummary().collectionSettings or {}
+    else
+        return coll:getCollectionInfoSummary().collectionSettings or {}
+    end
+end
+
+-- ==========================================================
+local function buildAlbumSettings(existingSettings, collDescription, collStatus, propertyTable)
+    -- merge the Piwigo album's description/status into a collection(-set)
+    -- settings table, respecting the "sync descriptions" preference.
+    local settings = existingSettings or {}
+    settings.albumDescription = propertyTable.syncAlbumDescriptions and collDescription or ""
+    settings.albumPrivate = (collStatus == "private")
+    return settings
+end
+
+-- ==========================================================
+local function applyAlbumSettings(catalog, coll, isSet, settings, remoteId, remoteUrl, collName)
+    -- Write settings back to Lightroom. remoteId/remoteUrl/collName are only
+    -- passed for newly-created collections -- pass nil for all three when
+    -- just refreshing settings on an already-published collection.
+    catalog:withWriteAccessDo("Update Piwigo details on collection" .. (isSet and " set" or ""), function()
+        if remoteId then
+            coll:setRemoteId(remoteId)
+            coll:setRemoteUrl(remoteUrl)
+            coll:setName(collName)
+        end
+        if isSet then
+            coll:setCollectionSetSettings(settings)
+        else
+            coll:setCollectionSettings(settings)
+        end
+    end)
+end
 
 -- ==========================================================
 local function safeGetMetadata(lrPhoto, key, mdType)
@@ -431,7 +473,7 @@ end
 -- ==========================================================
 function pwFunctions.tagsToIds(propertyTable, tagString)
     -- convert tagString to list of assoiciated tag ids
-    -- use _tagIndex which is a reverse lookup table created in pwFunctions.buildTagIndex(propertyTable) when tagTable is refreshed via PiwigoAPI.getTagList(propertyTable)
+    -- use _tagIndex which is a reverse lookup table created in pwFunctions.buildTagIndex(propertyTable) when tagTable is refreshed via pwFunctions.getTagList(propertyTable)
     -- tagString = comma delimted list of tags for which we want the associated Piwigo Tag ID
 
     local pwTagTable = propertyTable.tagTable or {}
@@ -739,6 +781,341 @@ end
 -- C O L L E C T I O N   F U N C T I O N S
 -- ==========================================================
 
+-- ==========================================================
+function pwFunctions.buildSpecialCollectionName(name)
+    -- consistently build special collection name
+    -- note that the special collection name format is "[Photos in collectionname ]" - space before the closing bracket is intentional
+    local scName = "[Photos in " .. name .. " ]"
+    return scName
+end
+
+-- ==========================================================
+function pwFunctions.createSpecialCollections(propertyTable)
+    -- create special collections to allow photos to be published to Piwigo albums with sub albums
+    -- for each publishedCollectionSet look for child collection with name format
+    -- [Photos in collectionname]
+    -- if missing, create it using the same remoteId as the publishedCollectionSet uses
+
+    log:info("pwFunctions.createSpecialCollections")
+
+    local catalog = LrApplication.activeCatalog()
+    local allSets = {}
+
+    -- getPublishService to get reference to this publish service - returned in propertyTable._service
+    local rv, publishService = pwFunctions.getPublishService(propertyTable)
+    if not rv then
+        LrErrors.throwUserError(
+            "Error in pwFunctions.createSpecialCollections: Cannot find Piwigo publish service for host/user.")
+        return false
+    end
+    publishService = propertyTable._service
+    if not publishService then
+        LrErrors.throwUserError("pwFunctions.createSpecialCollections: Piwigo publish service is nil.")
+        return false
+    end
+
+    -- get all publishedcollectionsets in this publish service
+    utils.recursePubCollectionSets(publishService, allSets)
+    if #allSets == 0 then
+        LrDialogs.message("Create Special Collections", "No collection sets found so no special collections created")
+        return false
+    end
+    local progressScope = LrProgressScope {
+        title = "Create Special Collections...",
+        caption = "Starting...",
+        functionContext = context
+    }
+
+    for s, thisSet in pairs(allSets) do
+        progressScope:setPortionComplete(s, #allSets)
+        progressScope:setCaption("Processing " .. s .. " of " .. #allSets .. " collction sets")
+        local remoteId = thisSet:getRemoteId()
+        local name = thisSet:getName()
+        local scName = pwFunctions.buildSpecialCollectionName(name)
+        log:info("Processing collection set " .. thisSet:getName() .. ", " .. scName .. ", remoteId " ..
+            tostring(remoteId))
+        local scColl = pwFunctions.createPublishCollection(catalog, publishService, propertyTable, scName, remoteId,
+            thisSet)
+        if scColl == nil then
+            LrDialogs.message("Failed to create special collection for " .. name, "", "warning")
+        end
+    end
+
+    progressScope:done()
+    LrDialogs.message("Create Special Collections", string.format("%s collection sets processed", #allSets))
+    return true
+end
+
+
+-- ==========================================================
+function pwFunctions.createPublishCollectionSet(catalog, publishService, propertyTable, name, remoteId, parentSet)
+    -- pwFunctions.createPublishCollectionSet(catalog, useService, publishSettings, selCollName, catId, selColParent)
+    -- create new publish collection set or return existing
+    log:info("createPublishCollectionSet - " .. name .. ", " .. remoteId)
+    local newColl
+    catalog:withWriteAccessDo("Create PublishedCollectionSet ", function()
+        newColl = publishService:createPublishedCollectionSet(name, parentSet, true)
+    end)
+    -- add remoteids and urls to collection
+    -- local metaData = {}
+    -- metaData.name = name
+    -- metaData.remoteId = remoteId
+    -- pwFunctions.setCollectionDets(catalog, propertyTable, newCollSet, parentSet, metaData)
+    pwFunctions.setCollectionDets(newColl, catalog, propertyTable, name, remoteId, parentSet)
+
+    return newColl
+end
+
+-- ==========================================================
+function pwFunctions.createPublishCollection(catalog, publishService, propertyTable, name, remoteId, parentSet)
+    -- create new publish collection or return existing
+
+    local newColl
+    catalog:withWriteAccessDo("Create PublishedCollection ", function()
+        newColl = publishService:createPublishedCollection(name, parentSet, true)
+    end)
+
+    -- add remoteids and urls to collection
+    pwFunctions.setCollectionDets(newColl, catalog, propertyTable, name, remoteId, parentSet)
+
+    return newColl
+end
+
+-- ==========================================================
+function pwFunctions.createCollection(propertyTable, node, parentNode, isLeafNode, statusData)
+    -- Create a PublishedCollection or PublishedCollectionSet for a Piwigo
+    -- album (node), or update/upgrade an existing one. isLeafNode tells us
+    -- whether this album currently has child albums (false) or not (true).
+    -- part of import albums functionality
+    local catalog = LrApplication.activeCatalog()
+    local stat = statusData
+    if not stat.errors then
+        stat.errors = 0
+    end
+    if not stat.collectionSets then
+        stat.collectionSets = 0
+    end
+    if not stat.collections then
+        stat.collections = 0
+    end
+    log:info("createCollection for node " .. node.id .. ", " .. node.name)
+
+    local rv = pwFunctions.getPublishService(propertyTable)
+    if not rv then
+        stat.errors = stat.errors + 1
+        LrErrors.throwUserError("Error in createCollection: Cannot find Piwigo publish service for host/user.")
+    end
+    local publishService = propertyTable._service
+    if not publishService then
+        stat.errors = stat.errors + 1
+        LrErrors.throwUserError("Error in createCollection: Piwigo publish service is nil.")
+    end
+
+    -- resolve parent collection/set
+    local parentColl
+    if parentNode == "" then
+        parentColl = publishService
+    else
+        parentColl = utils.recursivePubCollectionSearchByRemoteID(publishService, parentNode.id)
+    end
+    if not parentColl then
+        stat.errors = stat.errors + 1
+        LrErrors.throwUserError("Error in createCollection: No parent collection for " .. node.name)
+    end
+
+    local remoteId = node.id
+    local collName = node.name
+    local collDescription = node.comment or ""
+    local collStatus = node.status or "public"
+    local remoteUrl = propertyTable.host .. "/index.php?/category/" .. remoteId
+
+    local existingColl = utils.recursivePubCollectionSearchByRemoteID(publishService, remoteId)
+    local rtnColl
+
+    if not existingColl then
+        -- Brand new node -- parent must be able to hold children.
+        if parentColl and parentColl:type() ~= "LrPublishedCollectionSet" and parentColl:type() ~= "LrPublishService" then
+            stat.errors = stat.errors + 1
+            LrErrors.throwUserError("Error in createCollection: Parent collection for " ..
+                collName .. " is " .. parentColl:type() .. " - can't create child collection")
+        end
+
+        local isSet = not isLeafNode
+        local kind = isSet and "PublishedCollectionSet" or "PublishedCollection"
+
+        log:info("createCollection - creating " .. kind .. " " .. collName .. " under parent " .. (parentColl and parentColl:getName() or ""))
+
+        local newColl
+        catalog:withWriteAccessDo("Create " .. kind, function()
+            if isSet then
+                newColl = publishService:createPublishedCollectionSet(collName, parentColl, true)
+            else
+                newColl = publishService:createPublishedCollection(collName, parentColl, true)
+            end
+        end)
+
+        if not newColl then
+            stat.errors = stat.errors + 1
+            LrErrors.throwUserError("Error in createCollection: Failed to create " .. kind ..
+                " " .. collName .. " under parent " .. (parentColl and parentColl:getName() or ""))
+        end
+
+        local settings = buildAlbumSettings(readAlbumSettings(newColl, isSet), collDescription, collStatus, propertyTable)
+        applyAlbumSettings(catalog, newColl, isSet, settings, remoteId, remoteUrl, collName)
+
+        if isSet then
+            stat.collectionSets = stat.collectionSets + 1
+        else
+            stat.collections = stat.collections + 1
+        end
+        rtnColl = newColl
+    else
+        -- Node already published. May need upgrading Collection -> CollectionSet
+        -- if it has gained child albums since it was last created.
+        local isSet = existingColl:type() == "LrPublishedCollectionSet"
+        if existingColl:type() == "LrPublishedCollection" and not isLeafNode then
+            log:info("createCollection - converting existing PublishedCollection " ..
+                existingColl:getName() .. " to PublishedCollectionSet")
+            local newCollSet = utils.convertCollectionToSet(catalog, publishService, existingColl, true)
+            if not newCollSet then
+                stat.errors = stat.errors + 1
+                error("Failed to convert collection to collection set")
+            end
+            existingColl = newCollSet
+            isSet = true
+        end
+        local albumSettings = readAlbumSettings(existingColl, isSet)
+        local newsettings = buildAlbumSettings(albumSettings, collDescription, collStatus, propertyTable)
+        applyAlbumSettings(catalog, existingColl, isSet, newsettings, nil, nil, nil)
+
+        rtnColl = existingColl
+        stat.existing = stat.existing + 1
+    end
+
+    return stat, rtnColl
+end
+
+-- ==========================================================
+function pwFunctions.findPhotoInCollectionSet(pubcollectionObject, selPhoto)
+    -- recursivly search published collection set hierarchy for a photo and return publishedphoto object
+    
+    --log:info("pwFunctions.findPhotoInCollectionSet - pubcollectionObject " .. pubcollectionObject:getName() .. ", selPhoto " .. selPhoto.localIdentifier)
+
+    if pubcollectionObject:type() == "LrPublishedCollection" then
+        --log:info("pwFunctions.findPhotoInCollectionSet - searching in LrPublishedCollection " .. pubcollectionObject:getName())
+        -- publishedcollection - look for photo
+        local publishedPhotos = pubcollectionObject:getPublishedPhotos()
+        local thisPubPhoto = nil
+        for p, pubPhoto in pairs(publishedPhotos) do
+            local thisPhoto = pubPhoto:getPhoto()
+            if thisPhoto.localIdentifier == selPhoto.localIdentifier then
+                thisPubPhoto = pubPhoto
+                return thisPubPhoto
+            end
+        end
+    end
+
+    if pubcollectionObject:type() == "LrPublishedCollectionSet" then
+        -- publishedcollectionset - Search child collections recursively
+        if pubcollectionObject:getChildCollections() then
+            --log:info("pwFunctions.findPhotoInCollectionSet - searching in child collections of " .. pubcollectionObject:getName())
+            local childColls = pubcollectionObject:getChildCollections()
+            if childColls then
+                for _, childCol in ipairs(childColls) do
+                    local thisPubPhoto = pwFunctions.findPhotoInCollectionSet(childCol, selPhoto)
+                    if thisPubPhoto then
+                        return thisPubPhoto
+                    end
+                end
+            end
+        end
+        -- search child collection sets
+        if pubcollectionObject:getChildCollectionSets() then
+            --log:info("pwFunctions.findPhotoInCollectionSet - searching in child collection sets of " .. pubcollectionObject:getName())
+            local childSets = pubcollectionObject:getChildCollectionSets()
+            if childSets then
+                for _, childSet in pairs(childSets) do
+                    local thisPubPhoto = pwFunctions.findPhotoInCollectionSet(childSet, selPhoto)
+                    if thisPubPhoto then
+                        return thisPubPhoto
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ==========================================================
+function pwFunctions.recursePubCollectionSets(pubcollectionObject, allSets)
+    -- Recursively search for all published collection sets
+
+    if pubcollectionObject:type() == 'LrPublishedCollectionSet' then
+        table.insert(allSets, pubcollectionObject)
+    end
+
+    -- Search child sets recursively
+    if pubcollectionObject:getChildCollectionSets() then
+        local collSets = pubcollectionObject:getChildCollectionSets()
+        if collSets then
+            for _, set in ipairs(collSets) do
+                local thisSet = pwFunctions.recursePubCollectionSets(set, allSets)
+            end
+        end
+    end
+    return allSets
+end
+
+-- ==========================================================
+function pwFunctions.recursivePubCollectionSearchByRemoteID(pubcollectionObject, findID)
+    -- Recursively search for a published collection or published collection set matching a given remoteId (string or number)
+
+    -- Check this pubcollectionObject if it has a remote ID (only if collNode is a collection or set)
+    if pubcollectionObject:type() == 'LrPublishedCollection' or pubcollectionObject:type() == 'LrPublishedCollectionSet' then
+        local thisID = pubcollectionObject:getRemoteId()
+        if thisID == findID then
+            return pubcollectionObject
+        end
+    end
+    -- Search immediate child collections
+    local children = pubcollectionObject:getChildCollections()
+    if children then
+        if children then
+            for _, coll in ipairs(children) do
+                local type = coll:type()
+                local thisID = coll:getRemoteId()
+                if thisID == findID then
+                    -- this collection matches
+                    return coll
+                end
+            end
+        end
+    end
+
+    -- Search child sets recursively
+    if pubcollectionObject:getChildCollectionSets() then
+        local collSets = pubcollectionObject:getChildCollectionSets()
+        if collSets then
+            for _, set in ipairs(collSets) do
+                local foundSet = pwFunctions.recursivePubCollectionSearchByRemoteID(set, findID)
+                if foundSet then
+                    -- this set matches
+                    return foundSet
+                end
+            end
+        end
+    end
+    -- nothing found
+    return nil
+end
+
+-- ==========================================================
+function pwFunctions.findPublishNodeByName(service, name)
+    -- call utils.recursiveSearch(service, utils.normaliseId(name))
+    if not service or not name then
+        return nil
+    end
+    return pwFunctions.recursiveSearch(service, utils.normaliseId(name))
+end
 
 -- ==========================================================
 function pwFunctions.findExistingPwImageId(publishService, lrPhoto, excludeCollection)
@@ -800,6 +1177,123 @@ function pwFunctions.findExistingPwImageId(publishService, lrPhoto, excludeColle
 
     return pubPhotoExists, foundPubPhoto, foundPubCollection
 end
+
+
+-- ==========================================================
+-- P U B L I S H   S E R V I C E   F U N C T I O N S
+-- ==========================================================
+
+-- *************************************************
+function pwFunctions.getPublishServicesForPlugin(pluginID)
+    -- Helper to get all publish service connections for this plugin
+    local catalog = LrApplication.activeCatalog()
+    local services = catalog:getPublishServices() or {}
+    local myServices = {}
+
+    for _, s in ipairs(services) do
+        if s:getPluginId() == pluginID then
+            table.insert(myServices, s)
+        end
+    end
+    return myServices
+end
+
+-- *************************************************
+function pwFunctions.getPublishService(propertyTable)
+    -- get reference to publish service matching name, host and userName in propertyTable
+    local catalog = LrApplication.activeCatalog()
+    local services = catalog:getPublishServices()
+    local thisService = nil
+    local foundService = false
+    local thisHost = propertyTable.host
+    local thisUser = propertyTable.userName
+    local thisName = propertyTable.LR_publish_connectionName
+
+    for _, s in ipairs(services) do
+        local pluginSettings = s:getPublishSettings()
+        local pluginID = s:getPluginId()
+        local pluginName = s:getName()
+        local pluginHost = pluginSettings.host or ""
+        local pluginUser = pluginSettings.userName or ""
+        if (pluginName == thisName) and (pluginHost == thisHost) and (pluginUser == thisUser) then
+            thisService = s
+            foundService = true
+            break
+        end
+    end
+    propertyTable._service = thisService -- store a reference for button callbacks
+    return foundService, thisService
+end
+
+-- ==========================================================
+function pwFunctions.findPhotoInService(thisPublihsedCollection, publishService, lrPhoto)
+    -- return all occurrences of lrPhoto in publisher
+
+    local foundPhoto = false
+    local photoDetails = {}
+    local targetPhotoId = lrPhoto.localIdentifier
+    local targetCollectionId = thisPublihsedCollection.localIdentifier
+
+    -- Internal helper to recurse through collections and sets
+    local function searchInContainer(container)
+        local children = {}
+        -- Get children
+        if container.getChildCollections then
+            children = container:getChildCollections()
+        end
+        for _, child in ipairs(children) do
+            if child:type() == "LrPublishedCollection" then
+                -- Search within this specific collection
+                local pubPhotos = child:getPublishedPhotos()
+                for _, pubPhoto in ipairs(pubPhotos) do
+                    -- Compare the LrPhoto objects
+                    local childLrPhoto = pubPhoto:getPhoto()
+                    if childLrPhoto.localIdentifier == targetPhotoId then
+                        foundPhoto = true
+                        table.insert(photoDetails, {
+                            publishedCollection = child,
+                            publishedPhoto = pubPhoto
+                        })
+                    end
+                end
+            elseif child:type() == "LrPublishedCollectionSet" then
+                -- Recurse into the set
+                searchInContainer(child)
+            end
+        end
+    end
+
+    -- Start the search from the top level of the service
+    searchInContainer(publishService)
+
+    return foundPhoto, photoDetails
+end
+
+-- ==========================================================
+function pwFunctions.sanityCheckAndFixURL(url)
+    if utils.nilOrEmpty(url) then
+        utils.handleError('sanityCheckAndFixURL: URL is empty', "Error: Piwigo server URL is empty.")
+        return false
+    end
+    -- local sanitizedURL = string.match(url, "^https?://[%w%.%-]+[:%d]*")
+    local sanitizedURL = url:gsub("/$", "")
+    if sanitizedURL then
+        if string.len(sanitizedURL) == string.len(url) then
+            log:info('sanityCheckAndFixURL: URL is completely sane.')
+            url = sanitizedURL
+        else
+            log:info('sanityCheckAndFixURL: Fixed URL: removed trailing paths.')
+            url = sanitizedURL
+        end
+    elseif not string.match(url, "^https?://") then
+        utils.handleError('sanityCheckAndFixURL: URL is missing protocol (http:// or https://).')
+    else
+        utils.handleError('sanityCheckAndFixURL: Unknown error in URL')
+    end
+
+    return url
+end
+
 
 -- ==========================================================
 return pwFunctions

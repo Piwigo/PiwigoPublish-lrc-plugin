@@ -53,8 +53,8 @@ return {
 	-- these fields are stored in the publish service settings by Lightroom
 	exportPresetFields                  = {
 		{ key = 'host',                    default = '' },
-		{ key = "userName",                default = '' },
-		{ key = "userPW",                  default = '' },
+		{ key = "userName",                default = '' }, -- not used directly, kept for compatibility with previous versions to allow rollback
+		{ key = "userPW",                  default = '' }, -- not used directly, kept for compatibility with previous versions to allow rollback
 		{ key = "PWP_userName",            default = '' },
 		{ key = "PWP_apiKey",              default = '' },
 		{ key = "albumId",                 default = '' },
@@ -98,8 +98,8 @@ return {
 	titleForPublishedCollection         = 'Piwigo album',
 	titleForPublishedCollectionSet      = 'Piwigo album (Set for sub-albums)',
 	titleForPublishedSmartCollection    = 'Piwigo album (Smart collection)',
-	titleForGoToPublishedCollection     = "Go to Album in Piwigo",
-	titleForGoToPublishedPhoto          = "Go to Photo in Piwigo",
+	titleForGoToPublishedCollection     = "Open Album in Piwigo",
+	titleForGoToPublishedPhoto          = "Open Photo in Piwigo",
 	-- titleForPublishedCollectionSet_standalone = ""
 	-- titleForPublishedCollection_standalone = ""
 	-- titleForPublishedSmartCollection_standalone = ""

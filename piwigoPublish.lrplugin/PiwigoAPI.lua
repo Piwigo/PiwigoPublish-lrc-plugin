@@ -755,7 +755,7 @@ local function vps_fixSpecialCollections(catalog, propertyTable, publishService,
 end
 
 -- *************************************************
-local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTable, statusData, depth)
+local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTable, statusData, progressScope, depth)
     -- Traverses the category hierarchy recursively, creating collections or collections sets as needed
     -- catNode is an category table item returned by pwg.categories.getList
     -- parenNode is the category table item of which this node is a child (blank for top level category)
@@ -763,6 +763,15 @@ local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTa
     -- depth is used internally to track nesting level.
 
     -- log:info("createCollectionsFromCatHierarchy - processing " .. catNode.id, catNode.name)
+
+
+    statusData.numAlbumsProcessed = statusData.numAlbumsProcessed + 1
+    progressScope:setCaption("Processed " .. statusData.numAlbumsProcessed .. " of " .. statusData.numAlbums)
+    progressScope:setPortionComplete(statusData.numAlbumsProcessed, statusData.numAlbums)
+    if progressScope:isCanceled() then
+        return statusData
+    end
+
     depth = depth or 0
     if depth > statusData.maxDepth then
         statusData.maxDepth = depth
@@ -782,9 +791,49 @@ local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTa
     -- now recursively process children of catNode
     if catNode.children and type(catNode.children) == 'table' then
         for _, child in ipairs(catNode.children) do
-            createCollectionsFromCatHierarchy(child, catNode, propertyTable, statusData, depth + 1)
+            createCollectionsFromCatHierarchy(child, catNode, propertyTable, statusData, progressScope, depth + 1)
         end
     end
+end
+
+-- *************************************************
+local function readAlbumSettings(coll, isSet)
+    -- LrPublishedCollection and LrPublishedCollectionSet expose settings via
+    -- different accessors -- normalise that here.
+    if isSet then
+        return coll:getCollectionSetInfoSummary().collectionSettings or {}
+    else
+        return coll:getCollectionInfoSummary().collectionSettings or {}
+    end
+end
+
+-- *************************************************
+local function buildAlbumSettings(existingSettings, collDescription, collStatus, propertyTable)
+    -- merge the Piwigo album's description/status into a collection(-set)
+    -- settings table, respecting the "sync descriptions" preference.
+    local settings = existingSettings or {}
+    settings.albumDescription = propertyTable.syncAlbumDescriptions and collDescription or ""
+    settings.albumPrivate = (collStatus == "private")
+    return settings
+end
+
+-- *************************************************
+local function applyAlbumSettings(catalog, coll, isSet, settings, remoteId, remoteUrl, collName)
+    -- Write settings back to Lightroom. remoteId/remoteUrl/collName are only
+    -- passed for newly-created collections -- pass nil for all three when
+    -- just refreshing settings on an already-published collection.
+    catalog:withWriteAccessDo("Update Piwigo details on collection" .. (isSet and " set" or ""), function()
+        if remoteId then
+            coll:setRemoteId(remoteId)
+            coll:setRemoteUrl(remoteUrl)
+            coll:setName(collName)
+        end
+        if isSet then
+            coll:setCollectionSetSettings(settings)
+        else
+            coll:setCollectionSettings(settings)
+        end
+    end)
 end
 
 -- *************************************************
@@ -792,173 +841,108 @@ end
 -- *************************************************
 
 -- *************************************************
-function PiwigoAPI.createCollection(propertyTable, node, parentNode, isLeafNode, statusData)
-    -- create Publishcollection or PublishCollectionSet using table of Piwigo Albums (nodes)
-    local parentColl
-    local existingColl, existingSet
+function PiwigoAPI.createCollection_DEPRECATED(propertyTable, node, parentNode, isLeafNode, statusData)
+    -- Create a PublishedCollection or PublishedCollectionSet for a Piwigo
+    -- album (node), or update/upgrade an existing one. isLeafNode tells us
+    -- whether this album currently has child albums (false) or not (true).
     local catalog = LrApplication.activeCatalog()
     local stat = statusData
 
-    -- getPublishService to get reference to this publish service - returned in propertyTable._service
-    -- needs to be refreshed each time  to relfect lastest state of publishedCollections created further below
     log:info("createCollection for node " .. node.id .. ", " .. node.name)
 
-    local rv, publishService = PiwigoAPI.getPublishService(propertyTable)
+    local rv = PiwigoAPI.getPublishService(propertyTable)
     if not rv then
+        stat.errors = stat.errors + 1
         LrErrors.throwUserError("Error in createCollection: Cannot find Piwigo publish service for host/user.")
-        return false
     end
-    -- local publishService = propertyTable._service
+    local publishService = propertyTable._service
     if not publishService then
+        stat.errors = stat.errors + 1
         LrErrors.throwUserError("Error in createCollection: Piwigo publish service is nil.")
-        return false
     end
-    -- get parent collection or collection set
+
+    -- resolve parent collection/set
+    local parentColl
     if parentNode == "" then
-        -- no parent node so we start at root with the publishService
         parentColl = publishService
     else
-        -- find parent publishcollection in this publish service using id of parennt Piwigo album
         parentColl = utils.recursivePubCollectionSearchByRemoteID(publishService, parentNode.id)
     end
-    if not (parentColl) then
-        LrErrors.throwUserError("Error in createCollection: No parent collection for " .. node.name)
+    if not parentColl then
         stat.errors = stat.errors + 1
-    else
-        local remoteId = node.id
-        local collName = node.name
-        local collDescription = node.comment or ""
-        local collStatus = node.status or "public"
-        -- look for this collection - create if not found
-        existingColl = utils.recursivePubCollectionSearchByRemoteID(publishService, remoteId)
-        local rtnColl
-        if not (existingColl) then
-            -- not an existing collection/set for this node and we have got the parent collection/set
-            if parentColl:type() ~= "LrPublishedCollectionSet" and parentColl:type() ~= "LrPublishService" then
-                -- parentColl is not of type that can accept child collections - need to handle
-                LrErrors.throwUserError("Error in createCollection: Parent collection for " .. collName .. " is " ..
-                    parentColl:type() .. " - can't create child collection")
-                stat.errors = stat.errors + 1
-            else
-                local collectionSettings = {}
-                local newColl
-                if isLeafNode then
-                    -- create Publishedcollection
-
-                    log:info("createCollection - creating PublishedCollection " ..
-                        collName .. " under parent " .. parentColl:getName())
-
-                    catalog:withWriteAccessDo("Create PublishedCollection ", function()
-                        newColl = publishService:createPublishedCollection(collName, parentColl, true)
-                    end)
-
-                    -- now add remoteids and urls to collections and collection sets, and description and status
-                    if newColl == nil then
-                        LrErrors.throwUserError("Error in createCollection: Failed to create PublishedCollection " ..
-                            collName .. " under parent " .. parentColl:getName())
-                        stat.errors = stat.errors + 1
-                    else
-                        collectionSettings = newColl:getCollectionInfoSummary().collectionSettings or {}
-                        if propertyTable.syncAlbumDescriptions then
-                            collectionSettings.albumDescription = collDescription
-                        else
-                            collectionSettings.albumDescription = ""
-                        end
-                        if collStatus == "private" then
-                            collectionSettings.albumPrivate = true
-                        else
-                            collectionSettings.albumPrivate = false
-                        end
-
-                        catalog:withWriteAccessDo("Add Piwigo details to collections", function()
-                            newColl:setRemoteId(remoteId)
-                            newColl:setRemoteUrl(propertyTable.host .. "/index.php?/category/" .. remoteId)
-                            newColl:setName(collName)
-                            newColl:setCollectionSettings(collectionSettings)
-                        end)
-                        stat.collections = stat.collections + 1
-                    end
-                else
-                    -- Create PublishedCollectionSet
-                    log:info("createCollection - creating PublishedCollectionSet " .. collName .. " under parent " ..
-                        parentColl:getName())
-                    catalog:withWriteAccessDo("Create PublishedCollectionSet ", function()
-                        newColl = publishService:createPublishedCollectionSet(collName, parentColl, true)
-                    end)
-                    if newColl == nil then
-                        LrErrors.throwUserError("Error in createCollection: Failed to create PublishedCollectionSet " ..
-                            collName .. " under parent " .. parentColl:getName())
-                        stat.errors = stat.errors + 1
-                        return stat
-                    else
-                        -- now add remoteids and urls to collections and collection sets, and description and status
-                        collectionSettings = newColl:getCollectionSetInfoSummary().collectionSettings or {}
-                        if propertyTable.syncAlbumDescriptions then
-                            collectionSettings.albumDescription = collDescription
-                        else
-                            collectionSettings.albumDescription = ""
-                        end
-                        if collStatus == "private" then
-                            collectionSettings.albumPrivate = true
-                        else
-                            collectionSettings.albumPrivate = false
-                        end
-
-                        catalog:withWriteAccessDo("Add Piwigo details to collections", function()
-                            newColl:setRemoteId(remoteId)
-                            newColl:setRemoteUrl(propertyTable.host .. "/index.php?/category/" .. remoteId)
-                            newColl:setName(collName)
-                            newColl:setCollectionSetSettings(collectionSettings)
-                        end)
-                        stat.collectionSets = stat.collectionSets + 1
-                    end
-                end
-                rtnColl = newColl
-            end
-        else
-            -- update existing collection/set details with albumdescription and status
-            local collectionSettings = {}
-            if existingColl:type() == "LrPublishedCollection" then
-                -- existing collection
-                log:info("createCollection - updating existing PublishedCollection " .. existingColl:getName())
-                collectionSettings = existingColl:getCollectionInfoSummary().collectionSettings or {}
-                if propertyTable.syncAlbumDescriptions then
-                    collectionSettings.albumDescription = collDescription
-                else
-                    collectionSettings.albumDescription = ""
-                end
-                if collStatus == "private" then
-                    collectionSettings.albumPrivate = true
-                else
-                    collectionSettings.albumPrivate = false
-                end
-
-                catalog:withWriteAccessDo("Update Piwigo details to collections", function()
-                    existingColl:setCollectionSettings(collectionSettings)
-                end)
-            elseif existingColl:type() == "LrPublishedCollectionSet" then
-                -- existing collection set
-                log:info("createCollection - updating existing PublishedCollectionSet " .. existingColl:getName())
-                collectionSettings = existingColl:getCollectionSetInfoSummary().collectionSettings or {}
-                if propertyTable.syncAlbumDescriptions then
-                    collectionSettings.albumDescription = collDescription
-                else
-                    collectionSettings.albumDescription = ""
-                end
-                if collStatus == "private" then
-                    collectionSettings.albumPrivate = true
-                else
-                    collectionSettings.albumPrivate = false
-                end
-                catalog:withWriteAccessDo("Update Piwigo details to collections", function()
-                    existingColl:setCollectionSetSettings(collectionSettings)
-                end)
-            end
-            rtnColl = existingColl
-            stat.existing = stat.existing + 1
-        end
+        LrErrors.throwUserError("Error in createCollection: No parent collection for " .. node.name)
     end
-    return stat, existingColl
+
+    local remoteId = node.id
+    local collName = node.name
+    local collDescription = node.comment or ""
+    local collStatus = node.status or "public"
+    local remoteUrl = propertyTable.host .. "/index.php?/category/" .. remoteId
+
+    local existingColl = utils.recursivePubCollectionSearchByRemoteID(publishService, remoteId)
+    local rtnColl
+
+    if not existingColl then
+        -- Brand new node -- parent must be able to hold children.
+        if parentColl and parentColl:type() ~= "LrPublishedCollectionSet" and parentColl:type() ~= "LrPublishService" then
+            stat.errors = stat.errors + 1
+            LrErrors.throwUserError("Error in createCollection: Parent collection for " ..
+                collName .. " is " .. parentColl:type() .. " - can't create child collection")
+        end
+
+        local isSet = not isLeafNode
+        local kind = isSet and "PublishedCollectionSet" or "PublishedCollection"
+
+        log:info("createCollection - creating " .. kind .. " " .. collName .. " under parent " .. (parentColl and parentColl:getName() or ""))
+
+        local newColl
+        catalog:withWriteAccessDo("Create " .. kind, function()
+            if isSet then
+                newColl = publishService:createPublishedCollectionSet(collName, parentColl, true)
+            else
+                newColl = publishService:createPublishedCollection(collName, parentColl, true)
+            end
+        end)
+
+        if not newColl then
+            stat.errors = stat.errors + 1
+            LrErrors.throwUserError("Error in createCollection: Failed to create " .. kind ..
+                " " .. collName .. " under parent " .. (parentColl and parentColl:getName() or ""))
+        end
+
+        local settings = buildAlbumSettings(readAlbumSettings(newColl, isSet), collDescription, collStatus, propertyTable)
+        applyAlbumSettings(catalog, newColl, isSet, settings, remoteId, remoteUrl, collName)
+
+        if isSet then
+            stat.collectionSets = stat.collectionSets + 1
+        else
+            stat.collections = stat.collections + 1
+        end
+        rtnColl = newColl
+    else
+        -- Node already published. May need upgrading Collection -> CollectionSet
+        -- if it has gained child albums since it was last created.
+        local isSet = existingColl:type() == "LrPublishedCollectionSet"
+        if existingColl:type() == "LrPublishedCollection" and not isLeafNode then
+            log:info("createCollection - converting existing PublishedCollection " ..
+                existingColl:getName() .. " to PublishedCollectionSet")
+            local newCollSet = utils.convertCollectionToSet(catalog, publishService, existingColl, true)
+            if not newCollSet then
+                stat.errors = stat.errors + 1
+                error("Failed to convert collection to collection set")
+            end
+            existingColl = newCollSet
+            isSet = true
+        end
+        local albumSettings = readAlbumSettings(existingColl, isSet)
+        local newsettings = buildAlbumSettings(albumSettings, collDescription, collStatus, propertyTable)
+        applyAlbumSettings(catalog, existingColl, isSet, newsettings, nil, nil, nil)
+
+        rtnColl = existingColl
+        stat.existing = stat.existing + 1
+    end
+
+    return stat, rtnColl
 end
 
 -- *************************************************
@@ -984,7 +968,7 @@ function PiwigoAPI.fixSpecialCollectionNames(catalog, publishService, propertyTa
             for cc, childCol in pairs(childColls) do
                 local ccName = childCol:getName()
                 local remoteId = childCol:getRemoteId()
-                if string.sub(ccName, 1, 11) == "[ Photos in" and string.sub(ccName, -2) == " ]" then
+                if string.sub(ccName, 1, 10) == "[Photos in" and string.sub(ccName, -2) == " ]" then
                     -- special collection - fix name by removing space prior to ]
 
                     local newName = PiwigoAPI.buildSpecialCollectionName(parentName)
@@ -999,7 +983,7 @@ function PiwigoAPI.fixSpecialCollectionNames(catalog, publishService, propertyTa
 end
 
 -- *************************************************
-function PiwigoAPI.buildSpecialCollectionName(name)
+function PiwigoAPI.buildSpecialCollectionName_DEPRECATED(name)
     -- consistently build special collection name
     local scName = "[Photos in " .. name .. " ]"
     return scName
@@ -1043,7 +1027,7 @@ function PiwigoAPI.setCollectionDets(thisCollorSet, catalog, propertyTable, name
 end
 
 -- *************************************************
-function PiwigoAPI.createPublishCollectionSet(catalog, publishService, propertyTable, name, remoteId, parentSet)
+function PiwigoAPI.createPublishCollectionSet_DEPRECATED(catalog, publishService, propertyTable, name, remoteId, parentSet)
     -- PiwigoAPI.createPublishCollectionSet(catalog, useService, publishSettings, selCollName, catId, selColParent)
     -- create new publish collection set or return existing
     log:info("createPublishCollectionSet - " .. name .. ", " .. remoteId)
@@ -1062,7 +1046,7 @@ function PiwigoAPI.createPublishCollectionSet(catalog, publishService, propertyT
 end
 
 -- *************************************************
-function PiwigoAPI.createPublishCollection(catalog, publishService, propertyTable, name, remoteId, parentSet)
+function PiwigoAPI.createPublishCollection_DEPRECATED(catalog, publishService, propertyTable, name, remoteId, parentSet)
     -- create new publish collection or return existing
 
     local newColl
@@ -1232,7 +1216,7 @@ function PiwigoAPI.updateMetaDataforCollectionSet(propertyTable, pubCollectionSe
 end
 
 -- *************************************************
-function PiwigoAPI.getPublishServicesForPlugin(pluginID)
+function PiwigoAPI.getPublishServicesForPlugin_DEPRECATED(pluginID)
     -- Helper to get all publish service connections for this plugin
     local catalog = LrApplication.activeCatalog()
     local services = catalog:getPublishServices() or {}
@@ -1248,7 +1232,7 @@ function PiwigoAPI.getPublishServicesForPlugin(pluginID)
 end
 
 -- *************************************************
-function PiwigoAPI.getPublishService(propertyTable)
+function PiwigoAPI.getPublishService_DEPRECATED(propertyTable)
     -- get reference to publish service matching name, host and userName in propertyTable
     local catalog = LrApplication.activeCatalog()
     local services = catalog:getPublishServices()
@@ -1570,35 +1554,52 @@ function PiwigoAPI.importAlbums(propertyTable)
     -- log:info("PiwigoAPI:importAlbums - allCats\n" .. utils.serialiseVar(allCats)  )
     -- hierarchical table of categories
     local catHierarchy = buildCatHierarchy(allCats)
-    -- log:info("PiwigoAPI:importAlbums - catHierarchy\n" .. utils.serialiseVar(catHierarchy))
-
     local statusData = {
         existing = 0,
         collectionSets = 0,
         collections = 0,
         errors = 0,
-        maxDepth = 0
+        maxDepth = 0,
+        numAlbums = 0,
+        numAlbumsProcessed = 0,
     }
-
-    local progressScope = LrProgressScope {
-        title = "Import album structure...",
-        caption = "Starting...",
-        functionContext = context
-    }
-
-    for cc, thisNode in pairs(catHierarchy) do
-        -- each thisNode is a top level Piwigo album
-        if progressScope:isCanceled() then
-            break
-        end
-        progressScope:setPortionComplete(cc, #catHierarchy)
-        progressScope:setCaption("Processing " .. cc .. " of " .. #catHierarchy .. " top level albums")
-        local parentNode = "" -- set to empty string to start at publishservice collection root
-        -- now create publishcollectionsets and publishcollections for this album and it's sub albums
-        createCollectionsFromCatHierarchy(thisNode, parentNode, propertyTable, statusData)
+    statusData.numAlbums = #allCats
+    if statusData.numAlbums == 0 then
+        LrDialogs.message("Import Piwigo Albums", "No albums found to import.")
+        return
     end
-    progressScope:done()
+    local numAlbumsProcessed = 0
+    local result = LrDialogs.confirm("Import Piwigo Albums",
+        "This will process " .. statusData.numAlbums .. " albums from Piwigo", "Ok", "Cancel")
+    if result ~= 'ok' then
+        return false
+    end
+    LrFunctionContext.callWithContext("importAlbumStructure", function(context)
+        local progressScope = LrDialogs.showModalProgressDialog({
+            title = "Import albums - " .. statusData.numAlbums .. " to process",
+            caption = "Starting...",
+            width = 300,
+            cannotCancel = false,
+            functionContext = context,
+        })
 
+
+        for cc, thisNode in pairs(catHierarchy) do
+            -- each thisNode is a top level Piwigo album
+            if progressScope:isCanceled() then
+                break
+            end
+            progressScope:setCaption("Processed " .. statusData.numAlbumsProcessed .. " of " .. statusData.numAlbums)
+            progressScope:setPortionComplete(statusData.numAlbumsProcessed, statusData.numAlbums)
+
+            local parentNode = "" -- set to empty string to start at publishservice collection root
+            -- now create publishcollectionsets and publishcollections for this album and it's sub albums
+            createCollectionsFromCatHierarchy(thisNode, parentNode, propertyTable, statusData, progressScope, 0)
+        end
+        progressScope:setCaption("Done")
+        progressScope:setPortionComplete(1, 1)
+        progressScope:done()
+    end)
     LrDialogs.message("Import Piwigo Albums",
         string.format("%s new collections, %s new collection sets, %s existing, %s errors", statusData.collections,
             statusData.collectionSets, statusData.existing, statusData.errors))
@@ -2879,7 +2880,7 @@ function PiwigoAPI.addComment(publishSettings, metaData)
 end
 
 -- *************************************************
-function PiwigoAPI.specialCollections(propertyTable)
+function PiwigoAPI.specialCollections_DEPRECATED(propertyTable)
     -- create special collections to allow photos to be published to Piwigo albums with sub albums
     -- for each publishedCollectionSet look for child collection with name format
     -- [Photos in collectionname]

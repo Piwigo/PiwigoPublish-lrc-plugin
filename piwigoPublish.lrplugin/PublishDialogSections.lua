@@ -330,7 +330,7 @@ local function prefsDialog(f, propertyTable)
 							"Create", "Cancel")
 						if result == "ok" then
 							LrTasks.startAsyncTask(function()
-								PiwigoAPI.specialCollections(propertyTable)
+								pwFunctions.createSpecialCollections(propertyTable)
 							end)
 						end
 					end,

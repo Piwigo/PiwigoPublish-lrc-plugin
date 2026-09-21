@@ -27,16 +27,18 @@ local utils = {}
 -- L O C A L   F U N C T I O N S
 -- ==========================================================
 
--- ==========================================================
-local function normaliseId(id)
-    -- Normalise IDs for consistent comparison
-    if id == nil then return nil end
-    return tostring(id)
-end
+
 
 -- ==========================================================
 -- G L O B A L   F U N C T I O N S
 -- ==========================================================
+
+-- ==========================================================
+function utils.normaliseId(id)
+    -- Normalise IDs for consistent comparison
+    if id == nil then return nil end
+    return tostring(id)
+end
 
 -- ==========================================================
 function utils.getFileMd5(fName)
@@ -718,7 +720,7 @@ function utils.makePathKey(name)
 end
 
 -- ==========================================================
-function utils.findPhotoInCollectionSet(pubCollOrSet, selPhoto)
+function utils.findPhotoInCollectionSet_DEPRECATED(pubCollOrSet, selPhoto)
     -- recursivly search published collection set hierarchy for a photo and return publishedphoto object
     --log:info("utils.findPhotoInCollectionSet - pubCollOrSet " .. pubCollOrSet:getName() .. ", selPhoto " .. selPhoto.localIdentifier)
 
@@ -767,7 +769,7 @@ function utils.findPhotoInCollectionSet(pubCollOrSet, selPhoto)
 end
 
 -- ==========================================================
-function utils.recursePubCollectionSets(collNode, allSets)
+function utils.recursePubCollectionSets_DEPRECATED(collNode, allSets)
     -- Recursively search for all published collection sets
 
     if collNode:type() == 'LrPublishedCollectionSet' then
@@ -787,7 +789,7 @@ function utils.recursePubCollectionSets(collNode, allSets)
 end
 
 -- ==========================================================
-function utils.recursivePubCollectionSearchByRemoteID(collNode, findID)
+function utils.recursivePubCollectionSearchByRemoteID_DEPRECATED(collNode, findID)
     -- Recursively search for a published collection or published collection set matching a given remoteId (string or number)
 
     -- Check this collNode if it has a remote ID (only if collNode is a collection or set)
@@ -830,7 +832,7 @@ function utils.recursivePubCollectionSearchByRemoteID(collNode, findID)
 end
 
 -- ==========================================================
-function utils.findPublishNodeByName(service, name)
+function utils.findPublishNodeByName_DEPRECATED(service, name)
     -- call utils.recursiveSearch(service, normaliseId(name))
     if not service or not name then
         return nil
