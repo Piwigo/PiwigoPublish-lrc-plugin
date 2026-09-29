@@ -28,7 +28,7 @@ PublishTask = {}
 function PublishTask.canAddCommentsToService(publishSettings)
     log:info("PublishTask.canAddCommentToPublishedPhoto")
     -- check if Piwgo has comments enabled
-    --local commentsEnabled = PiwigoAPI.pwCheckComments(publishSettings)
+    --local commentsEnabled = pwFunctions.pwCheckComments(publishSettings)
     local commentsEnabled = true
     return commentsEnabled
 end
@@ -106,15 +106,15 @@ function PublishTask.imposeSortOrderOnPublishedCollection(publishSettings, info,
             log:info("PublishTask.imposeSortOrderOnPublishedCollection - syncing sort order for category " ..
                 tostring(categoryId) .. ", " .. #finalSequence .. " photos")
             -- If the companion server plugin is available, force album sorting to use rank first.
-            if PiwigoAPI.hasPiwigoPublishServerPlugin(publishSettings, false) then
-                local orderStatus = PiwigoAPI.pwCategoriesSetSortOrder(publishSettings, categoryId, "rank ASC")
+            if pwFunctions.hasPiwigoPublishServerPlugin(publishSettings, false) then
+                local orderStatus = pwFunctions.pwCategoriesSetSortOrder(publishSettings, categoryId, "rank ASC")
                 if not orderStatus.status then
                     log:info("PublishTask.imposeSortOrderOnPublishedCollection - unable to set image_order: " ..
                         (orderStatus.statusMsg or "unknown error"))
                 end
             end
 
-            local callStatus = PiwigoAPI.pwImagesSetRank(publishSettings, categoryId, finalSequence)
+            local callStatus = pwFunctions.pwImagesSetRank(publishSettings, categoryId, finalSequence)
             if not callStatus.status then
                 log:info("PublishTask.imposeSortOrderOnPublishedCollection - setRank failed: " ..
                     (callStatus.statusMsg or "unknown error"))
@@ -263,7 +263,7 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
     if not publishService then
         log:info('updateCollectionSettings - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('updateCollectionSettings - cannot connect find publishService')
+        utils.handleError('updateCollectionSettings - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -302,13 +302,13 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
     end
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
-        local thisCat = PiwigoAPI.pwCategoriesGetThis(publishSettings, remoteId)
+        local thisCat = pwFunctions.pwCategoriesGetThis(publishSettings, remoteId)
         if not thisCat then
-            LrErrors.throwUserError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
+            utils.handleError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
                 publishSettings.host)
             return nil
         end
-        CallStatus = PiwigoAPI.pwCategoriesSetinfo(publishSettings, info, metaData)
+        CallStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
         return CallStatus
     end
 
@@ -321,12 +321,12 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
         metaData.parentCat = info.parents[#info.parents].remoteCollectionId or ""
     end
 
-    callStatus = PiwigoAPI.pwCategoriesAdd(publishSettings, info, metaData, callStatus)
-    if callStatus.status then
+    callStatus = pwFunctions.pwCategoriesAdd(publishSettings, info, metaData, callStatus)
+    if callStatus and callStatus.status then
         -- add remote id and url to collection
         local catalog = LrApplication.activeCatalog()
 
-        -- switch to use PiwigoAPI.createPublishCollection
+        -- switch to use pwFunctions.createPublishCollection
         catalog:withWriteAccessDo("Add Piwigo details to collections", function()
             Collection:setRemoteId(callStatus.newCatId)
             Collection:setRemoteUrl(publishSettings.host .. "/index.php?/category/" .. callStatus.newCatId)
@@ -388,7 +388,7 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
     if not publishService then
         log:info('updateCollectionSettings - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('updateCollectionSettings - cannot connect find publishService')
+        utils.handleError('updateCollectionSettings - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -438,13 +438,13 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
     log:info("PublishTask.updateCollectionSetSettings - metaData\n" .. utils.serialiseVar(metaData))
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
-        local thisCat = PiwigoAPI.pwCategoriesGetThis(publishSettings, remoteId)
+        local thisCat = pwFunctions.pwCategoriesGetThis(publishSettings, remoteId)
         if not thisCat then
-            LrErrors.throwUserError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
+            utils.handleError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
                 publishSettings.host)
             return nil
         end
-        CallStatus = PiwigoAPI.pwCategoriesSetinfo(publishSettings, info, metaData)
+        CallStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
         return CallStatus
     end
 
@@ -457,10 +457,10 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
         metaData.parentCat = info.parents[#info.parents].remoteCollectionId or ""
     end
 
-    callStatus = PiwigoAPI.pwCategoriesAdd(publishSettings, info, metaData, callStatus)
+    callStatus = pwFunctions.pwCategoriesAdd(publishSettings, info, metaData, callStatus)
     if callStatus.status then
         -- add remote id and url to collection
-        -- switch to use PiwigoAPI.createPublishCollectionSet
+        -- switch to use pwFunctions.createPublishCollectionSet
         local catalog = LrApplication.activeCatalog()
         catalog:withWriteAccessDo("Add Piwigo details to collections", function()
             Collection:setRemoteId(callStatus.newCatId)
@@ -486,7 +486,7 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     if not publishService then
         log:info('reparentPublishedCollection - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('reparentPublishedCollection - cannot connect find publishService')
+        utils.handleError('reparentPublishedCollection - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -505,7 +505,7 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     -- so just check name format
     local thisName = info.name
     if string.sub(thisName, 1, 1) == "[" and string.sub(thisName, -1) == "]" then
-        LrErrors.throwUserError("Cannot re-parent a special collection")
+        utils.handleError("Cannot re-parent a special collection")
         return false
     end
 
@@ -520,9 +520,9 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         parentCat = allParents[#allParents].remoteCollectionId
     end
     LrTasks.startAsyncTask(function()
-        callStatus = PiwigoAPI.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
+        callStatus = pwFunctions.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
         if not (callStatus.status) then
-            LrErrors.throwUserError("Error moving album: " .. callStatus.statusMsg)
+            utils.handleError("Error moving album: " .. callStatus.statusMsg)
             return false
         end
         return true
@@ -539,7 +539,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
     if not publishService then
         log:info('renamePublishedCollection - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('renamePublishedCollection - cannot connect find publishService')
+        utils.handleError('renamePublishedCollection - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -574,7 +574,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
             if serviceState.PiwigoBusy then
                 callStatus.statusMsg = "Piwigo Publisher is busy. Please try later."
             else
-                callStatus = PiwigoAPI.pwCategoriesSetinfo(publishSettings, info, metaData)
+                callStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
             end
         end
     end
@@ -589,12 +589,12 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
             collection:type())
         if collection:type() == "LrPublishedCollection" then
             -- only PublishedCollections have photos
-            PiwigoAPI.updateMetaDataforCollection(publishSettings, collection, metaData)
+            pwFunctions.updateMetaDataforCollection(publishSettings, collection, metaData)
         end
         -- if this is a publishedCollectionSet then need to check for special collection rename that and update photos in it
         if collection:type() == "LrPublishedCollectionSet" then
             -- check for special collection within collectionset and rename that, and check meta of photos in that collection
-            PiwigoAPI.updateMetaDataforCollectionSet(publishSettings, collection, metaData)
+            pwFunctions.updateMetaDataforCollectionSet(publishSettings, collection, metaData)
         end
     else
         LrTasks.startAsyncTask(function()
@@ -622,7 +622,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
     if not publishService then
         log:info('deletePublishedCollection - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('deletePublishedCollection - cannot connect find publishService')
+        utils.handleError('deletePublishedCollection - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -661,7 +661,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
                 local pwImageID = thisPhoto:getRemoteId() or ""
                 if pwImageID ~= "" then
                     -- delete photo from piwigo
-                    local rtnStatus = PiwigoAPI.deletePhoto(publishSettings, thisRemoteId, pwImageID, callStatus)
+                    local rtnStatus = pwFunctions.deletePhoto(publishSettings, thisRemoteId, pwImageID, callStatus)
                 end
             end
         end
@@ -676,7 +676,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
     if utils.nilOrEmpty(catToDelete) then
         LrDialogs.message("Delete Album", "This collection has no associated Piwigo album to delete.", "warning")
     else
-        rv = PiwigoAPI.pwCategoriesDelete(publishSettings, info, metaData, callStatus)
+        rv = pwFunctions.pwCategoriesDelete(publishSettings, info, metaData, callStatus)
     end
     return true
 end

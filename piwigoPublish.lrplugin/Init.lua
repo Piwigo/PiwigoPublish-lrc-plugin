@@ -48,7 +48,7 @@ _G.LrExportSettings = import "LrExportSettings"
 -- Global requires
 _G.JSON = require "JSON"
 _G.utils = require "utils"
-_G.PiwigoAPI = require "PiwigoAPI"
+-- _G.PiwigoAPI = require "PiwigoAPI"
 _G.pwAPI = require "pwAPI"
 _G.pwFunctions = require "pwFunctions"
 _G.PWImportService = require "PWImportService"
@@ -76,6 +76,9 @@ else
     log:disable()
 end
 
+-- Minimum required Piwigo version for this plugin - some api calls fail with api key header if the version is lower than this
+_G.serverWarnShown = {}
+_G.minPiwigoVersion = { major = 16, minor = 4, patch = 0 } 
 _G.iconPath = _PLUGIN:resourceId("icons/icon_med.png")
 
 -- Build version string from Info.lua VERSION table
@@ -84,9 +87,9 @@ _G.iconPath = _PLUGIN:resourceId("icons/icon_med.png")
 -- just need to ensure both places are updated together
 
 
- _G.versionInfo = { major=3, minor=0, revision=0 } --- IGNORE ---
+ _G.versionInfo = { major=3, minor=0, revision=0 }
 
- _G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision) --- IGNORE ---
+ _G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision) 
 
 -- Auto-update checker
 _G.UpdateChecker = require "UpdateChecker"

@@ -373,12 +373,12 @@ local function saveFailedRenderArtifacts(filePath, sourcePhotoName, debugInfo)
     end
 
     local debugTextPath = LrPathUtils.child(failedDir, artifactBase .. ".txt")
-    local debugText = "PiwigoPublish upload failure debug artifact" ..   
-                    "Generated: " .. os.date("%Y-%m-%d %H:%M:%S") .. 
-                    "Source photo: " .. tostring(sourcePhotoName) .. 
-                    "Original render path: " .. tostring(filePath) .. 
-                    "Saved render path: " .. tostring(failedImagePath) .. 
-                    "Debug info: " .. utils.serialiseVar(debugInfo)
+    local debugText = "PiwigoPublish upload failure debug artifact" ..
+        "Generated: " .. os.date("%Y-%m-%d %H:%M:%S") ..
+        "Source photo: " .. tostring(sourcePhotoName) ..
+        "Original render path: " .. tostring(filePath) ..
+        "Saved render path: " .. tostring(failedImagePath) ..
+        "Debug info: " .. utils.serialiseVar(debugInfo)
 
     local f, err = io.open(debugTextPath, "w")
     if f then
@@ -396,7 +396,7 @@ end
 function PublishTaskImageProcessing.processRenderedPhotos(functionContext, exportContext)
     -- render photos and upload to Piwigo
 
-    log:info("PublishTaskImageProcessing.processRenderedPhotos - version: " .. utils.serialiseVar(_PLUGIN.VERSION))
+    log:info("PublishTaskImageProcessing.processRenderedPhotos - version: " .. pluginVersion)
     local callStatus = {}
     local catalog = LrApplication.activeCatalog()
     local exportSession = exportContext.exportSession
@@ -408,7 +408,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
     local rv
     if not publishService then
         log:info('PublishTaskImageProcessing.processRenderedPhotos - propertyTable:' .. utils.serialiseVar(anonymisedPropertyTable))
-        LrErrors.throwUserError('Publish photos to Piwigo - cannot connect find publishService')
+        utils.handleError('Publish photos to Piwigo - cannot connect find publishService')
         return nil
     end
 
@@ -446,13 +446,21 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
     }
     -- check connection to piwigo
     if not (propertyTable.Connected) then
-        rv = PiwigoAPI.login(propertyTable)
+        rv = pwFunctions.checkConnection(propertyTable)
         if not rv then
             log:info('PublishTaskImageProcessing.processRenderedPhotos - propertyTable: ' .. utils.serialiseVar(anonymisedPropertyTable))
             PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError('Publish photos to Piwigo - cannot connect to piwigo at ' .. propertyTable.host)
+            utils.handleError('Publish photos to Piwigo - cannot connect to piwigo at ' .. propertyTable.host)
             return nil
         end
+    end
+    -- refresh tag table
+    rv = pwFunctions.refreshTagTable(propertyTable)
+    if not rv then
+        log:info('PublishTaskImageProcessing.processRenderedPhotos - failed to refresh tag table for propertyTable: ' .. utils.serialiseVar(anonymisedPropertyTable))
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        utils.handleError('Publish photos to Piwigo - cannot refresh tag table at ' .. propertyTable.host)
+        return nil
     end
 
     local parentCollSet = publishedCollection:getParent()
@@ -481,10 +489,10 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
     local checkCats
     -- Check that collection exists as an album on Piwigo and create if not
     if albumId then
-        rv, checkCats = PiwigoAPI.pwCategoriesGet(propertyTable, albumId)
+        rv, checkCats = pwFunctions.pwCategoriesGet(propertyTable, albumId)
         if not rv then
             PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
+            utils.handleError('Publish photos to Piwigo - cannot check category exists on piwigo at ' ..
                 propertyTable.host)
             return nil
         end
@@ -496,8 +504,8 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
         callStatus = {}
         metaData.name = albumName
         metaData.parentCat = parentID
-        callStatus = PiwigoAPI.pwCategoriesAdd(propertyTable, publishedCollection, metaData, callStatus)
-        if callStatus.status then
+        callStatus = pwFunctions.pwCategoriesAdd(propertyTable, publishedCollection, metaData, callStatus)
+        if callStatus and callStatus.status then
             -- reset album id to newly created one
             albumId = callStatus.newCatId
             exportSession:recordRemoteCollectionId(albumId)
@@ -506,7 +514,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
             requestRepub = true
         else
             PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError('Publish photos to Piwigo - cannot create Piwigo album for  ' .. albumName)
+            utils.handleError('Publish photos to Piwigo - cannot create Piwigo album for  ' .. albumName)
             return nil
         end
     end
@@ -523,8 +531,8 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
             kwFilterExclude = effectiveCollectionSettings.KwFilterExclude
         end
     end
-    local includePatterns = utils.parseFilterPatterns(kwFilterInclude)
-    local excludePatterns = utils.parseFilterPatterns(kwFilterExclude)
+    local includePatterns = pwFunctions.parseFilterPatterns(kwFilterInclude)
+    local excludePatterns = pwFunctions.parseFilterPatterns(kwFilterExclude)
     local kwFilterActive = #includePatterns > 0 or #excludePatterns > 0
     local kwFilterData = {
         includePatterns = includePatterns,
@@ -541,22 +549,6 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
 
     -- now wait for photos to be exported and then upload to Piwigo
     for i, rendition in exportContext:renditions(renditionParams) do
-        -- reset connection every 75 uploads
-        resetConnectioncount = resetConnectioncount + 1
-        if resetConnectioncount > 75 then
-            resetConnectioncount = 0
-            log:info("PublishTaskImageProcessing.processRenderedPhotos - resetting Piwigo connection after 75 uploads")
-            rv = PiwigoAPI.login(propertyTable)
-            if not rv then
-                PWStatusManager.setPiwigoBusy(publishService, false)
-                PWStatusManager.setRenderPhotos(publishService, false)
-                log:info("PublishTaskImageProcessing.processRenderedPhotos - renditionSettings: " .. utils.serialiseVar(renditionParams))
-                LrErrors.throwUserError('Publish photos to Piwigo - cannot connect to piwigo at ' ..
-                    propertyTable.host)
-                break
-            end
-        end
-
         local lrPhoto = rendition.photo
         local remoteId = rendition.publishedPhotoId or ""
 
@@ -592,7 +584,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                 -- Verify the image still exists on Piwigo
 
                 if existingPwImageId then
-                    local checkStatus = PiwigoAPI.checkPhoto(propertyTable, existingPwImageId)
+                    local checkStatus = pwFunctions.checkPhoto(propertyTable, existingPwImageId)
                     if not checkStatus.status then
                         log:info("DEBUG multi-album: image " .. existingPwImageId .. " does not exist on Piwigo")
                         existingPwImageId = nil
@@ -644,8 +636,8 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
             callStatus = {}
             local filePath = pathOrMessage
             local initialRenderExt = getPathExtension(filePath)
-            -- code to try and catch bug that sometimes generates a TIFF file instead of JPEG/PNG for the initial render, 
-            --  which then causes upload to fail as Piwigo doesn't accept TIFF files, this is just to log details of the 
+            -- code to try and catch bug that sometimes generates a TIFF file instead of JPEG/PNG for the initial render,
+            --  which then causes upload to fail as Piwigo doesn't accept TIFF files, this is just to log details of the
             -- render settings in these cases to try and identify the root cause of the issue
             if isTiffExtension(initialRenderExt) then
                 log:warn("Initial render produced ." .. initialRenderExt .. " file: " .. tostring(filePath) ..
@@ -655,7 +647,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
             -- If photo already exists on Piwigo, associate instead of uploading - will only be set if propertyTable.PWP_albumAssociation is true
             if existingPwImageId then
                 log:info("Photo exists on Piwigo (ID " .. existingPwImageId .. "), associating to album " .. albumId)
-                callStatus = PiwigoAPI.associateImageToCategory(propertyTable, existingPwImageId, albumId)
+                callStatus = pwFunctions.associateImageToCategory(propertyTable, existingPwImageId, albumId)
                 if callStatus.status then
                     if not forceUpload then
                         log:info("Association successful, skipping upload")
@@ -697,16 +689,16 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                 -- build metadata structure
                 -- need to add custom collection settings for title and caption
 
-                metaData = utils.getPhotoMetadata(propertyTable, lrPhoto, effectiveCollectionSettings)
+                metaData = pwFunctions.getPhotoMetadata(propertyTable, lrPhoto, effectiveCollectionSettings)
                 metaData.Albumid = albumId
                 metaData.Remoteid = remoteId
                 -- run to build missingTags - tags that will be created on upload to Piwigo
                 -- will use this to decide whether to run build tagtable cache
                 -- means we don't have to rebuild after each uploaded photo
-                local tagIdList, missingTags = utils.tagsToIds(propertyTable, metaData.tagString)
+                local tagIdList, missingTags = pwFunctions.tagsToIds(propertyTable, metaData.tagString)
 
                 -- do the upload
-                callStatus = PiwigoAPI.updateGallery(propertyTable, filePath, metaData)
+                callStatus = pwFunctions.updateGallery(propertyTable, filePath, metaData)
                 -- check status and complete rendition
                 if callStatus.status then
                     rendition:recordPublishedPhotoId(callStatus.remoteid or "")
@@ -728,7 +720,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                     end
 
                     -- store / update custom metadata
-                    PiwigoAPI.storeMetaData(catalog, lrPhoto, pluginData)
+                    pwFunctions.storeImageMetaData(catalog, lrPhoto, pluginData)
 
                     -- photo was uploaded with keywords included, but existing keywords aren't replaced by this process,
                     -- also keyword filtering isn't applied to keywords embedded in the file at upload, so we need to apply filters separatelly
@@ -736,11 +728,11 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                     metaData.Remoteid = callStatus.remoteid
                     if missingTags then
                         -- refresh cached tag list as new tags have been created during updateGallery
-                        rv, propertyTable.tagTable = PiwigoAPI.getTagList(propertyTable)
+                        rv, propertyTable.tagTable = pwFunctions.getTagList(propertyTable)
                         if not rv then
-                            LrDialogs.message("PiwigoAPI:updateMetadata - cannot get taglist from Piwigo")
+                            LrDialogs.message("PublishTaskImageProcessing.processRenderedPhotos - cannot get taglist from Piwigo")
                         else
-                            utils.buildTagIndex(propertyTable)
+                            pwFunctions.buildTagIndex(propertyTable)
                         end
                     end
 
@@ -748,11 +740,12 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                     metaData.kwFilterData = kwFilterData
                     metaData.KwFullHierarchy = effectiveCollectionSettings.KwFullHierarchy or true
                     metaData.KwSynonyms = effectiveCollectionSettings.KwSynonyms or true
-                    callStatus = PiwigoAPI.updateMetadata(propertyTable, lrPhoto, metaData)
+                    callStatus = pwFunctions.updateMetadata(propertyTable, lrPhoto, metaData)
                     if not callStatus.status then
                         LrDialogs.message("Unable to set metadata for uploaded photo - " .. callStatus.statusMsg)
                     end
                 else
+                    -- record detailed debug information for failed photo processing
                     local sourcePhotoName = lrPhoto:getFormattedMetadata("fileName")
                     local anonymiseRenditionParams = utils.anonymiseRenditionParams(renditionParams)
                     local expRenditionParams = utils.serialiseVar(anonymiseRenditionParams)
@@ -766,16 +759,16 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
                             settingsDiffer = customRenderInfo and customRenderInfo.settingsDiffer,
                             changedKey = customRenderInfo and customRenderInfo.changedKey,
                             sourceFormat = customRenderInfo and buildFormatSnapshot(customRenderInfo.sourceSettings) or
-                            nil,
+                                nil,
                             overrideFormat = customRenderInfo and buildFormatSnapshot(customRenderInfo.overrideSettings) or
-                            nil,
+                                nil,
                         },
                         hasContentsSubTable = type(anonymisedPropertyTable) == "table" and
                             type(anonymisedPropertyTable["< contents >"]) == "table",
                         propertyTableFormat = buildFormatSnapshot(anonymisedPropertyTable),
                         sourceSettingsFormat = buildFormatSnapshot(sourceSettingsForDiagnostics),
                         callStatus = callStatus,
-                        metaData = metaData, 
+                        metaData = metaData,
                     }
 
                     log:info("Upload failed for photo: " .. sourcePhotoName)
@@ -788,7 +781,7 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
 
                     local savedImagePath, savedDebugPath, saveErr = saveFailedRenderArtifacts(filePath, sourcePhotoName,
                         failureDebugInfo)
-                    if savedImagePath and propertyTable.debugFailedUpload then
+                    if savedImagePath and savedDebugPath then
                         log:warn("Upload failed - saved rendered file copy to: " .. tostring(savedImagePath))
                         if savedDebugPath then
                             log:warn("Upload failed - saved debug context to: " .. tostring(savedDebugPath))
@@ -883,7 +876,7 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
     local publishService = publishedCollection:getService()
     if not publishService then
         log:info('deletePhotosFromPublishedCollection - publishSettings: ' .. utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError('Publish photos to Piwigo - cannot connect find publishService')
+        utils.handleError('Publish photos to Piwigo - cannot connect find publishService')
         return nil
     end
     -- serviceState is a global table containing publishService specific statusData
@@ -920,10 +913,10 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
 
     -- check connection to piwigo
     if not (publishSettings.Connected) then
-        local rv = PiwigoAPI.login(publishSettings)
+        local rv = pwFunctions.login(publishSettings)
         if not rv then
             PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError('Delete Photos from Collection - cannot connect to piwigo at ' .. publishSettings
+            utils.handleError('Delete Photos from Collection - cannot connect to piwigo at ' .. publishSettings
                 .url)
             return nil
         end
@@ -941,7 +934,7 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
             log:info("PublishTaskImageProcessing.deletePhotosFromPublishedCollection - dissociating photo " ..
                 thispwImageID .. " from category " .. pwCatID)
 
-            callStatus = PiwigoAPI.dissociateImageFromCategory(publishSettings, thispwImageID, pwCatID)
+            callStatus = pwFunctions.dissociateImageFromCategory(publishSettings, thispwImageID, pwCatID)
             if callStatus.status then
                 -- this call will dissociate image from album and also delete image from Piwigo if it is not associated to any other albums,
                 if callStatus.deletedImage then
@@ -994,9 +987,10 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
                 thisPhotoToUnpublish[4] = true
             else
                 PWStatusManager.setPiwigoBusy(publishService, false)
-                LrErrors.throwUserError(
+                utils.handleError(
                     'Failed to delete photo ' .. thispwImageID .. ' from Piwigo - ' .. callStatus.statusMsg,
                     'Failed to delete photo')
+                -- don't exit the loop on error, continue with next photo
             end
         end
     end, errStatus)
@@ -1020,7 +1014,7 @@ function PublishTaskImageProcessing.addCommentToPublishedPhoto(publishSettings, 
     metaData.remoteId = remotePhotoId
     metaData.comment = commentText
 
-    local rv = PiwigoAPI.addComment(publishSettings, metaData)
+    local rv = pwFunctions.addComment(publishSettings, metaData)
     return rv
 end
 
@@ -1035,10 +1029,10 @@ function PublishTaskImageProcessing.getCommentsFromPublishedCollection(publishSe
     3 - After the user adds a new comment to a photo in the Library module ▸ Comments panel.
 ]]
 
-    local rv, publishService = PiwigoAPI.getPublishService(publishSettings)
+    local rv, publishService = pwFunctions.getPublishService(publishSettings)
     if not (publishService) or not (rv) then
         log:info('PublishTaskImageProcessing.getCommentsFromPublishedCollection - publishSettings: ' .. utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
-        LrErrors.throwUserError(
+        utils.handleError(
             'PublishTaskImageProcessing.getCommentsFromPublishedCollection - cannot find publishService')
         return nil
     end
@@ -1096,7 +1090,7 @@ function PublishTaskImageProcessing.getCommentsFromPublishedCollection(publishSe
             -- get table of comments for this photo from Piwigo
             local metaData = {}
             metaData.remoteId = photoInfo.remoteId
-            local pwComments = PiwigoAPI.getComments(publishSettings, metaData)
+            local pwComments = pwFunctions.getComments(publishSettings, metaData)
             -- convert pwComments to format required by commentCallback
             --log:info("PublishTaskImageProcessing.getCommentsFromPublishedCollection - commentList:" .. utils.serialiseVar(pwComments))
             local commentList = {}

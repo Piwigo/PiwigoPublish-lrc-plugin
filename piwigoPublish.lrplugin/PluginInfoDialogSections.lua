@@ -71,6 +71,9 @@ function PluginInfoDialogSections.startDialog(propertyTable)
     if prefs.checkUpdatesOnStartup == nil then
         prefs.checkUpdatesOnStartup = true
     end
+    if prefs.ServerPluginCheck == nil then
+        prefs.ServerPluginCheck = false
+    end
 
     -- Apply debug settings
     if prefs.debugEnabled then
@@ -87,7 +90,7 @@ function PluginInfoDialogSections.startDialog(propertyTable)
     propertyTable.debugToFile = prefs.debugToFile
     propertyTable.checkUpdatesOnStartup = prefs.checkUpdatesOnStartup
     propertyTable.debugFailedUpload = prefs.debugFailedUpload
-
+    propertyTable.ServerPluginCheck = prefs.ServerPluginCheck
 end
 
 -- *************************************************
@@ -283,6 +286,20 @@ function PluginInfoDialogSections.sectionsForTopOfDialog(f, propertyTable)
                 },
             },
 
+            -- Server Plugin Check
+            f:group_box {
+                title = "Server Plugin Check",
+                fill_horizontal = 1,
+                spacing = f:control_spacing(),
+
+                f:row {
+                    f:checkbox {
+                        value = bind 'ServerPluginCheck',
+                        title = "Display warning if the server plugin is not installed on the Piwigo host",
+                    },
+                },
+            },
+
             -- Debug logging group box
             f:group_box {
                 title = "Diagnostic Logging ",
@@ -401,6 +418,7 @@ function PluginInfoDialogSections.endDialog(propertyTable)
     prefs.debugEnabled = propertyTable.debugEnabled
     prefs.debugToFile = propertyTable.debugToFile
     prefs.checkUpdatesOnStartup = propertyTable.checkUpdatesOnStartup
+    prefs.ServerPluginCheck = propertyTable.ServerPluginCheck
 
     -- Apply debug settings
     if prefs.debugEnabled then

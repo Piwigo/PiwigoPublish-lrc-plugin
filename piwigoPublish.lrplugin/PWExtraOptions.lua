@@ -76,7 +76,7 @@ local function setAlbumCoverFromSelection(service)
         return false
     end
 
-    local thisPubPhoto = utils.findPhotoInCollectionSet(useSource, selPhoto)
+    local thisPubPhoto = pwFunctions.findPhotoInCollectionSet(useSource, selPhoto)
     if not thisPubPhoto then
         LrDialogs.message(
             "PWSetAlbumCover - Can't find this photo in collection set or collections - has it been published?", "",
@@ -98,7 +98,7 @@ local function setAlbumCoverFromSelection(service)
     end
 
     if not publishSettings.Connected then
-        local rv = PiwigoAPI.login(publishSettings)
+        local rv = pwFunctions.checkConnection(publishSettings)
         if not rv then
             LrDialogs.message("SetAlbumCover - cannot connect to Piwigo")
             return false
@@ -110,17 +110,20 @@ local function setAlbumCoverFromSelection(service)
             publishSettings.host .. " to set album cover")
         return false
     end
+    local host = publishSettings.host
+    local apikey = publishSettings.PWP_apiKey
 
     local params = {
-        { name = "method",      value = "pwg.categories.setRepresentative" },
         { name = "category_id", value = catId },
         { name = "image_id",    value = remoteId },
     }
-    local postResponse = PiwigoAPI.httpPostMultiPart(publishSettings, params)
-    if not postResponse.status then
-        LrDialogs.message("Unable to set cover photo - " .. postResponse.statusMsg)
+
+    local fullResponse = pwAPI.categories_setRepresentative(host, apikey, params)
+    if fullResponse.status ~= "ok" then
+        LrDialogs.message("Unable to set cover photo - " .. (fullResponse.error and fullResponse.errorMessage or "unknown error"))
         return false
     end
+
 
     return true
 end
@@ -170,45 +173,55 @@ local function sendMetadataForSelection(service)
         return false
     end
 
-    local progressScope = LrProgressScope {
-        title = "Update Metadata...",
-        caption = "Starting...",
-    }
 
-    for pp, lrPhoto in pairs(selPhotos) do
-        if progressScope:isCanceled() then
-            break
+    LrFunctionContext.callWithContext("importAlbumStructure", function(context)
+        local progressScope = LrDialogs.showModalProgressDialog({
+            title = "Sending Metadata to Piwigo - " .. #selPhotos .. " photos selected",
+            caption = "Starting...",
+            width = 300,
+            cannotCancel = false,
+            functionContext = context,
+        })
+
+
+        for pp, lrPhoto in pairs(selPhotos) do
+            if progressScope:isCanceled() then
+                break
+            end
+            progressScope:setCaption("Processed " .. pp .. " of " .. #selPhotos .. " photographs")
+            progressScope:setPortionComplete(pp, #selPhotos)
+
+
+            local thisPubPhoto = pwFunctions.findPhotoInCollectionSet(useSource, lrPhoto)
+            if not thisPubPhoto then
+                LrDialogs.message(
+                    "SendMetadata - Can't find this photo in collection set or collections - has it been published?", "",
+                    "warning")
+                progressScope:done()
+                return false
+            end
+
+            local remoteId = thisPubPhoto:getRemoteId()
+            if not remoteId then
+                LrDialogs.message("SendMetadata - Can't find Piwigo photo ID for this photo - has it been published?", "",
+                    "warning")
+                progressScope:done()
+                return false
+            end
+
+            local metaData = pwFunctions.getPhotoMetadata(publishSettings, lrPhoto, {})
+            metaData.Remoteid = remoteId
+
+            local callStatus = pwFunctions.updateMetadata(publishSettings, lrPhoto, metaData)
+            if not callStatus.status then
+                LrDialogs.message("Unable to set metadata for uploaded photo - " .. callStatus.statusMsg)
+            end
         end
-        progressScope:setPortionComplete(pp, #selPhotos)
-        progressScope:setCaption("Processing " .. pp .. " of " .. #selPhotos .. " photographs")
+        progressScope:setCaption("Done")
+        progressScope:setPortionComplete(1, 1)
+        progressScope:done()
+    end)
 
-        local thisPubPhoto = utils.findPhotoInCollectionSet(useSource, lrPhoto)
-        if not thisPubPhoto then
-            LrDialogs.message(
-                "SendMetadata - Can't find this photo in collection set or collections - has it been published?", "",
-                "warning")
-            progressScope:done()
-            return false
-        end
-
-        local remoteId = thisPubPhoto:getRemoteId()
-        if not remoteId then
-            LrDialogs.message("SendMetadata - Can't find Piwigo photo ID for this photo - has it been published?", "",
-                "warning")
-            progressScope:done()
-            return false
-        end
-
-        local metaData = utils.getPhotoMetadata(publishSettings, lrPhoto, {})
-        metaData.Remoteid = remoteId
-
-        local callStatus = PiwigoAPI.updateMetadata(publishSettings, lrPhoto, metaData)
-        if not callStatus.status then
-            LrDialogs.message("Unable to set metadata for uploaded photo - " .. callStatus.statusMsg)
-        end
-    end
-
-    progressScope:done()
     return true
 end
 
@@ -256,7 +269,7 @@ local function convertSelectionCollectionToSet(service)
     local catId = selectedCollection:getRemoteId()
 
     if selColParent then
-        if selCollName == PiwigoAPI.buildSpecialCollectionName(selColParent:getName()) then
+        if selCollName == pwFunctions.buildSpecialCollectionName(selColParent:getName()) then
             LrDialogs.message("Special collections cannot be converted to Collection Sets", "", "warning")
             return false
         end
@@ -268,17 +281,17 @@ local function convertSelectionCollectionToSet(service)
         return false
     end
 
-    local newName = PiwigoAPI.buildSpecialCollectionName(selCollName)
-    local rv = PiwigoAPI.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, selColParent)
+    local newName = pwFunctions.buildSpecialCollectionName(selCollName)
+    local rv = pwFunctions.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, selColParent)
 
-    local newCollSet = PiwigoAPI.createPublishCollectionSet(catalog, service, publishSettings, selCollName, catId,
+    local newCollSet = pwFunctions.createPublishCollectionSet(catalog, service, publishSettings, selCollName, catId,
         selColParent)
     if not newCollSet then
         LrDialogs.message("CollToSet - Can't create new collection set " .. selCollName, "", "warning")
         return false
     end
 
-    rv = PiwigoAPI.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, newCollSet)
+    rv = pwFunctions.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, newCollSet)
     return rv
 end
 
@@ -349,7 +362,7 @@ local function syncCurrentAlbumSortNow(service)
         return false
     end
 
-    local serverPluginAvailable = PiwigoAPI.hasPiwigoPublishServerPlugin(publishSettings, false)
+    local serverPluginAvailable = pwFunctions.hasPiwigoPublishServerPlugin(publishSettings, false)
     if not serverPluginAvailable then
         LrDialogs.message(
             "Piwigo server plugin unavailable",
@@ -360,7 +373,7 @@ local function syncCurrentAlbumSortNow(service)
     end
 
     if serverPluginAvailable then
-        local orderStatus = PiwigoAPI.pwCategoriesSetSortOrder(publishSettings, categoryId, "rank ASC")
+        local orderStatus = pwFunctions.pwCategoriesSetSortOrder(publishSettings, categoryId, "rank ASC")
         if not orderStatus.status then
             LrDialogs.message("Unable to set album sort mode on Piwigo", orderStatus.statusMsg or "Unknown error",
                 "warning")
@@ -370,7 +383,7 @@ local function syncCurrentAlbumSortNow(service)
     log:info("PWExtraOptions.syncCurrentAlbumSortNow - syncing sort order for category " ..
         tostring(categoryId) .. ", " .. #imageIdSequence .. " photos")
     log:info("Sort order is " .. utils.serialiseVar(imageIdSequence))
-    local rankStatus = PiwigoAPI.pwImagesSetRank(publishSettings, categoryId, imageIdSequence)
+    local rankStatus = pwFunctions.pwImagesSetRank(publishSettings, categoryId, imageIdSequence)
     if not rankStatus.status then
         LrDialogs.message("Unable to sync current album order to Piwigo", rankStatus.statusMsg or "Unknown error",
             "warning")
@@ -392,7 +405,7 @@ local function main()
     LrFunctionContext.callWithContext("PWExtraOptionsContext", function(context)
         log:info("PWExtraOptions")
 
-        local allServices = PiwigoAPI.getPublishServicesForPlugin(_PLUGIN.id)
+        local allServices = pwFunctions.getPublishServicesForPlugin(_PLUGIN.id)
         if #allServices == 0 then
             LrDialogs.message("No Piwigo publish services found.")
             return
@@ -523,7 +536,7 @@ local function main()
                     width_in_chars = 58,
                 },
             },
---[[
+            --[[
 -- currently commented out as LrC SDK doesn't expose current display order of photos in a published collection
 -- will be revisited
             f:spacer { height = 1 },

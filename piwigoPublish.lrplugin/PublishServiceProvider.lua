@@ -53,9 +53,8 @@ return {
 	-- these fields are stored in the publish service settings by Lightroom
 	exportPresetFields                  = {
 		{ key = 'host',                    default = '' },
-		{ key = "userName",                default = '' }, -- not used directly, kept for compatibility with previous versions to allow rollback
+		{ key = "userName",                default = '' }, 
 		{ key = "userPW",                  default = '' }, -- not used directly, kept for compatibility with previous versions to allow rollback
-		{ key = "PWP_userName",            default = '' },
 		{ key = "PWP_apiKey",              default = '' },
 		{ key = "albumId",                 default = '' },
 		{ key = "albumName",               default = '' },

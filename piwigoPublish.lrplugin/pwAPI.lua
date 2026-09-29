@@ -53,6 +53,56 @@ local function _random_boundary()
     return "piwigoPublish" .. tostring(math.random(100000, 999999))
 end
 
+-- - - - - - - - - - - - - - - - - - - - - - - -
+local function urlEncode(str)
+    -- urlencode a string
+
+    if str then
+        str = string.gsub(str, "\n", "\r\n")
+        str = string.gsub(str, "([^%w _%%%-%.~])",
+            function(c) return string.format("%%%02X", string.byte(c)) end)
+        str = string.gsub(str, " ", "+")
+    end
+    return str
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+local function buildGet(url, params)
+    -- Helper to build GET URL with params
+    local encoded = {}
+    for k, param in pairs(params) do
+        local name = urlEncode(param.name) or ""
+        local value = urlEncode(param.value) or ""
+        table.insert(encoded, name .. "=" .. value)
+    end
+    return url .. "&" .. table.concat(encoded, "&")
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+local function buildPost(params)
+    -- Helper to build urlencoded POST params
+    local post = {}
+    for k, v in pairs(params) do
+        table.insert(post, k .. "=" .. urlEncode(v))
+    end
+    return table.concat(post, "&")
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+local function buildPostBodyFromParams(params)
+    -- Helper to build urlencoded POST params
+    -- take param table with name value pairs and return urlencoded string
+
+    local parts = {}
+    for _, pair in ipairs(params) do
+        local name  = urlEncode(pair.name or "")
+        local value = urlEncode(pair.value or "")
+        table.insert(parts, string.format("%s=%s", name, value))
+    end
+    return table.concat(parts, "&")
+end
+
+
 -- ==========================================================
 -- R E S P O N S E   H A N D L I N G
 -- ==========================================================
@@ -90,6 +140,10 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
 
     if decoded.stat == "fail" or decoded.status == "fail" then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
+        log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
+        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(headers))
+        log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
+        log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
         return { status = "error", errorMessage = (decoded.err or "") .. " - " .. (decoded.message or ""), response = decoded }
     end
@@ -103,30 +157,31 @@ end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function http_get(url, params, headers)
-    -- LrHttp.get( url, headers, timeout )
-    local getUrl = utils.buildGet(url, params)
+    local getUrl = buildGet(url, params)
+
     local httpBody, httpHeaders = LrHttp.get(getUrl, headers, HTTP_TIMEOUT_DEFAULT)
-    local decodedResult = _decodeResult("http_get", getUrl, params, httpHeaders, httpBody, httpHeaders, SUCCESS_STATUS_POST)
+
+    local decodedResult = _decodeResult("http_get", getUrl, params, headers, httpBody, httpHeaders, SUCCESS_STATUS_POST)
+
     return decodedResult
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function http_post(url, params, headers)
-    -- LrHttp.post( url, postBody, headers, method, timeout, totalSize )
-    local body = utils.buildPostBodyFromParams(params)
+    local body = buildPostBodyFromParams(params)
+
     local httpBody, httpHeaders = LrHttp.post(url, body, headers, "POST", HTTP_TIMEOUT_DEFAULT)
 
-    local decodedResult = _decodeResult("http_post", url, params, httpHeaders, httpBody, httpHeaders, SUCCESS_STATUS_POST)
+    local decodedResult = _decodeResult("http_post", url, params, headers, httpBody, httpHeaders, SUCCESS_STATUS_POST)
 
     return decodedResult
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function http_postMultipart(url, params, headers)
-    -- LrHttp.postMultipart( url, content, headers, timeout, callbackFn, suppressFormData )
     local httpBody, httpHeaders = LrHttp.postMultipart(url, params, headers, HTTP_TIMEOUT_UPLOAD)
 
-    local decodedResult = _decodeResult("http_postMultipart", url, params, httpHeaders, httpBody, httpHeaders, SUCCESS_STATUS_POST)
+    local decodedResult = _decodeResult("http_postMultipart", url, params, headers, httpBody, httpHeaders, SUCCESS_STATUS_POST)
 
     return decodedResult
 end
@@ -136,11 +191,15 @@ end
 -- ==========================================================
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
-local function _headers(apikey)
-    return {
+local function _headers(apikey, http_method)
+    local headers = {
         { field = "X-PIWIGO-API", value = apikey },
-        { field = "Accept", value = "application/json" }
+        { field = "Accept",       value = "application/json" }
     }
+    if http_method == "POST" then
+        table.insert(headers, { field = "Content-Type", value = "application/x-www-form-urlencoded" })
+    end
+    return headers
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
@@ -161,9 +220,15 @@ end
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function _call(http_method, host, apikey, endpoint, params)
     -- shared url/header/param plumbing for every non-upload API endpoint
+    if host == nil or host == "" then
+        return _errorResult("Host is not specified")
+    end
+    if apikey == nil or apikey == "" then
+        return _errorResult("API key is not specified")
+    end
     local url = _wsUrl(host)
     local fullParams = _withMethod(endpoint, params)
-    local headers = _headers(apikey)
+    local headers = _headers(apikey, http_method)
 
     if http_method == "GET" then
         return http_get(url, fullParams, headers)
@@ -177,13 +242,18 @@ end
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function _callMultipart(host, apikey, endpoint, params)
     -- shared plumbing for file-upload endpoints (e.g. pwg.images.addSimple)
+    if host == nil or host == "" then
+        return _errorResult("Host is not specified")
+    end
+    if apikey == nil or apikey == "" then
+        return _errorResult("API key is not specified")
+    end
     local url = _wsUrl(host)
     local fullParams = _withMethod(endpoint, params)
-    local headers = _headers(apikey)
+    local headers = _headers(apikey, "POST-MULTIPART")
 
     return http_postMultipart(url, fullParams, headers)
 end
-
 
 
 -- ==========================================================
@@ -228,7 +298,7 @@ end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.categories_setInfo(host, apikey, params)
-    -- Implementation for setting category information via the Piwigo API 
+    -- Implementation for setting category information via the Piwigo API
     local endpoint = "pwg.categories.setInfo"
     local http_method = "POST"
     local response = _call(http_method, host, apikey, endpoint, params)
@@ -240,12 +310,14 @@ function pwAPI.categories_move(host, apikey, params)
     -- Implementation for moving the parent of a category via the Piwigo API
     local endpoint = "pwg.categories.move"
     local http_method = "POST"
+
     local response = _call(http_method, host, apikey, endpoint, params)
+
     return response
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
-function pwAPI.categories_setRRank(host, apikey, params)
+function pwAPI.categories_setRank(host, apikey, params)
     -- Implementation for setting the rank of a category_id via the Piwigo API
     local endpoint = "pwg.categories.setRank"
     local http_method = "POST"
@@ -257,16 +329,6 @@ end
 function pwAPI.categories_setRepresentative(host, apikey, params)
     -- Implementation for setting the representative photo of a category via the Piwigo API
     local endpoint = "pwg.categories.setRepresentative"
-    local http_method = "POST"
-    local response = _call(http_method, host, apikey, endpoint, params)
-    return response
-end
-
--- - - - - - - - - - - - - - - - - - - - - - - -
-function pwAPI.categories_pwCategoriesSetSortOrder(host, apikey, params)
-    -- Implementation for setting the sort order of categories via the Piwigo API
-    -- enabled via companion plugin in Piwigo included with this LrC plugin
-    local endpoint = "pwg.categories.setSortOrder"
     local http_method = "POST"
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
@@ -418,7 +480,6 @@ function pwAPI.plugins_getList(host, apikey, params)
     return response
 end
 
-
 -- ==========================================================
 -- A P I  -  S E S S I O N
 -- ==========================================================
@@ -492,6 +553,61 @@ end
 function pwAPI.users_setInfo(host, apikey, params)
     -- Implementation for setting user information via the Piwigo API
     local endpoint = "pwg.users.setInfo"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- ==========================================================
+-- A P I  -  O T H E R
+-- ==========================================================
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.getInfos(host, apikey, params)
+    -- Implementation for retrieving general information from the Piwigo API
+    local endpoint = "pwg.getInfos"
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.getVersion(host, apikey, params)
+    -- Implementation for retrieving the Piwigo version from the Piwigo API
+    local endpoint = "pwg.getVersion"
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- ==========================================================
+-- A P I  -  C O M P A N I O N   P L U G I N
+-- ==========================================================
+-- API endpoints provided by the companion plugin
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.companion_categories_setSortOrder(host, apikey, params)
+    -- Implementation for setting the sort order of categories via the Piwigo API
+    -- enabled via companion plugin in Piwigo included with this LrC plugin
+    local endpoint = "pwg.piwigopublish.categories.setSortOrder"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.companion_video_getConfig(host, apikey, params)
+    -- Implementation for retrieving the companion plugin configuration via the Piwigo API
+    local endpoint = "pwg.piwigopublish.video.getConfig"
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.companion_video_enableSupport(host, apikey, params)
+    -- Implementation for enabling video support via the companion plugin in the Piwigo API
+    local endpoint = "pwg.piwigopublish.video.enableSupport"
     local http_method = "POST"
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
