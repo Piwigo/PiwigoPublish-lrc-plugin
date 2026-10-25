@@ -445,14 +445,13 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
         title = "Publishing " .. nPhotos .. " photos to " .. propertyTable.host
     }
     -- check connection to piwigo
-    if not (propertyTable.Connected) then
-        rv = pwFunctions.checkConnection(propertyTable)
-        if not rv then
-            log:info('PublishTaskImageProcessing.processRenderedPhotos - propertyTable: ' .. utils.serialiseVar(anonymisedPropertyTable))
-            PWStatusManager.setPiwigoBusy(publishService, false)
-            utils.handleError('Publish photos to Piwigo - cannot connect to piwigo at ' .. propertyTable.host)
-            return nil
-        end
+
+    rv = pwFunctions.checkConnection(propertyTable)
+    if not rv then
+        log:info('PublishTaskImageProcessing.processRenderedPhotos - propertyTable: ' .. utils.serialiseVar(anonymisedPropertyTable))
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        utils.handleError('Publish photos to Piwigo - cannot connect to piwigo at ' .. propertyTable.host)
+        return nil
     end
     -- refresh tag table
     rv = pwFunctions.refreshTagTable(propertyTable)
@@ -628,6 +627,8 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
             if LrFileUtils.exists(pathOrMessage) then
                 LrFileUtils.delete(pathOrMessage)
             end
+            -- PWStatusManager.setPiwigoBusy(publishService, false)
+
             break
         end
 

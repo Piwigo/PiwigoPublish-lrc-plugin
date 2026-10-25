@@ -3184,7 +3184,6 @@ function pwFunctions.addComment(publishSettings, metaData)
     local rv
     -- check connection to piwigo
     --if not (publishSettings.Connected) then
-    log:info("pwFunctions.addComment - pwFunctions.login")
     local effectivePT, originalPT = utils.getEffectivePropertyTable(publishSettings)
     local host = effectivePT.host
     local apikey = effectivePT.PWP_apiKey
@@ -3444,7 +3443,6 @@ function pwFunctions.ConnectionChange(propertyTable)
     propertyTable.Connected = false
     propertyTable.ConCheck = true
     propertyTable.userStatus = ""
-    propertyTable.piwigoPublishServerPluginAvailable = nil
 
     if (propertyTable.savedHost ~= propertyTable.host) or (propertyTable.savedUsername ~= propertyTable.userName) then
         propertyTable.unsavedConnectionChanges = true
