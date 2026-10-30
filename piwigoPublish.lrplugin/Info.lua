@@ -35,14 +35,15 @@ return {
     },
 
     -- define custom metadata data for this plugin
+    --[[
     PublishSettings         = {
         publishMetadata = {
             { id = 'myCustomStatus', title = 'Status', type = 'string' },
             { id = 'syncToken',      title = 'Token',  type = 'string' },
         },
     },
-
-    LrLibraryMenuItems      = {
+]]
+    LrLibraryMenuItems   = {
         -- Menu items for Library -> Plug In Extras -> Piwigo Publisher
         {
             title = "Piwigo Publisher Extra Options",
@@ -52,7 +53,9 @@ return {
 
     },
 
-    LrPluginInfoProvider    = 'PluginInfo.lua',
+    LrPluginInfoProvider = 'PluginInfo.lua',
 
-    VERSION                 = { major = 3, minor = 0, revision = 0 },
+    VERSION              = { major = 3, minor = 0, revision = 0 },
+
+
 }

@@ -3,10 +3,12 @@
 ### Added
 Move from username, password and cookie token authentication to X-API header for all access to Piwigo API.
 
-
 ## [2.0.0]
 ### Added
 Versioning moved to semantic versioning.  'Latest' release no longer checked by update checker - instead update checking now looks only for newer versions of the same major version. So v2.x only looks for newer v2.x and will ignore v3.x and above.
+
+### Fixed
+Fixed code intended to prevent multiple plugin operations happening concurrently which was only operational within the same publish service. It now operates across all publish services using this plugin.
 
 ## [20260020.36]
 ### Fixed

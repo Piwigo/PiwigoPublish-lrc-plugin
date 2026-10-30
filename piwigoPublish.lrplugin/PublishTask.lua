@@ -462,10 +462,22 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
         -- add remote id and url to collection
         -- switch to use pwFunctions.createPublishCollectionSet
         local catalog = LrApplication.activeCatalog()
+        --[[
+        local ok, err = utils.withWriteAccess(catalog, "Add Piwigo details to collections", function()
+            Collection:setRemoteId(callStatus.newCatId)
+            Collection:setRemoteUrl(publishSettings.host .. "/index.php?/category/" .. callStatus.newCatId)
+        end, { timeout = 5 })
+
+        if not ok then
+            utils.handleError("Failed to add Piwigo details to collection - could not obtain catalog write access: " .. tostring(err))
+        end
+        ]]
+
         catalog:withWriteAccessDo("Add Piwigo details to collections", function()
             Collection:setRemoteId(callStatus.newCatId)
             Collection:setRemoteUrl(publishSettings.host .. "/index.php?/category/" .. callStatus.newCatId)
         end)
+
         LrDialogs.message(
             "New Piwigo Album",
             "New Piwigo Album " .. metaData.name .. " created with id " .. callStatus.newCatId,

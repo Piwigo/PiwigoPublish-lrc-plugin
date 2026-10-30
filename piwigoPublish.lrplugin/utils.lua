@@ -841,4 +841,52 @@ function utils.getLogfilePath(filename)
     end
 end
 
+-- ==========================================================
+function utils.withWriteAccess(catalog, actionName, fn, opts)
+    --- Run an action under catalog write access, with timeout and retry.
+    -- @param catalog   LrCatalog
+    -- @param actionName string  Shown in Lightroom's undo history
+    -- @param fn        function  The work to do (must be safe to re-run)
+    -- @param opts      table (optional)
+    --     timeout   seconds to wait per attempt (default 10)
+    --     retries   number of extra attempts after the first (default 2)
+    --     delay     seconds to sleep between attempts (default 1)
+    --     raise     if true, throw an error on failure instead of returning false
+    -- @return true if the action executed, otherwise false, reason
+    opts          = opts or {}
+    local timeout = opts.timeout or 10
+    local retries = opts.retries or 2
+    local delay   = opts.delay or 1
+
+    local lastResult
+    for attempt = 1, retries + 1 do
+        local ok, result = pcall(function()
+            return catalog:withWriteAccessDo(actionName, fn, { timeout = timeout })
+        end)
+
+        if not ok then
+            -- fn (or the call itself) threw: not a contention problem, don't retry
+            local msg = "Error during '" .. actionName .. "': " .. tostring(result)
+            if opts.raise then error(msg, 0) end
+            return false, msg
+        end
+
+        if result == "executed" then
+            return true
+        end
+
+        lastResult = result
+        if attempt <= retries then
+            LrTasks.sleep(delay)
+        end
+    end
+
+    local msg = string.format(
+        "Could not obtain catalog write access for '%s' after %d attempt(s) (last result: %s)",
+        actionName, retries + 1, tostring(lastResult))
+    if opts.raise then error(msg, 0) end
+    return false, msg
+end
+
+-- ==========================================================
 return utils
