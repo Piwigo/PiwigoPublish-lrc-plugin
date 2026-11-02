@@ -27,7 +27,12 @@ return {
     LrToolkitIdentifier     = "fiona.boston.PwigoPublish",
     LrMetadataProvider      = 'CustomMetadata.lua',
     LrMetadataTagsetFactory = 'Tagset.lua',
-    LrInitPlugin            = "Init.lua",
+    LrInitPlugin            = "PluginInit.lua",
+    LrShutdownPlugin        = "PluginShutdown.lua",
+    -- LrEnablePlugin          = "PluginInit.lua",
+    -- LrDisablePlugin         = "PluginShutdown.lua",
+    LrShutdownApp           = "PluginShutdown.lua",
+    LrPluginInfoUrl         = "https://github.com/fionaboston/lrc-plugins/PiwigoPublish",
 
     LrExportServiceProvider = {
         title = "Piwigo Publisher",
