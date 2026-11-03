@@ -418,26 +418,26 @@ function PublishTaskImageProcessing.processRenderedPhotos(functionContext, expor
     local sourceSettingsForDiagnostics = resolveSourceSettings(anonymisedPropertyTable)
 
     local collServiceState = {}
-    local serviceState = {}
     if collectionSettings then
         collServiceState = collectionSettings.serviceState or {}
     end
-    -- serviceState is a table containing publishService specific statusData
-    if collServiceState then
-        serviceState = collServiceState
-    else
-        serviceState = PWStatusManager.getServiceState(publishService)
-    end
+    -- always use the live service state; the copy stored in collectionSettings is a stale snapshot
+    local serviceState = PWStatusManager.getServiceState(publishService)
     if serviceState.isCloningSync and serviceState.isCloningSync == true then
         PWStatusManager.setisCloningSync(publishService, false)
         -- use minimal render photos for smart collection cloning
         PublishTaskImageProcessing.processCloneSync(functionContext, exportContext)
         return
     end
-    if serviceState.PiwigoBusy then
+    if not PWStatusManager.tryAcquireBusy(publishService) then
+        log:info("PublishTaskImageProcessing.processRenderedPhotos - Piwigo busy, publish refused")
+        LrErrors.throwUserError('Piwigo Publisher is busy with another operation. Please try again later.')
         return nil
     end
-    PWStatusManager.setPiwigoBusy(publishService, true)
+    -- guarantee the busy flag is released on any exit (error, cancel, normal completion)
+    functionContext:addCleanupHandler(function()
+        PWStatusManager.setPiwigoBusy(publishService, false)
+    end)
 
     -- Set progress title.
     local nPhotos = exportSession:countRenditions()
@@ -880,12 +880,11 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
         utils.handleError('Publish photos to Piwigo - cannot connect find publishService')
         return nil
     end
-    -- serviceState is a global table containing publishService specific statusData
-    local serviceState = PWStatusManager.getServiceState(publishService)
-    if serviceState.PiwigoBusy then
+    if not PWStatusManager.tryAcquireBusy(publishService) then
+        log:info("PublishTaskImageProcessing.deletePhotosFromPublishedCollection - Piwigo busy, delete refused")
+        LrErrors.throwUserError('Piwigo Publisher is busy with another operation. Please try again later.')
         return nil
     end
-    PWStatusManager.setPiwigoBusy(publishService, true)
 
     -- build lookup table to access photos by remoteId
     local photosToUnpublish = {}
@@ -913,15 +912,15 @@ function PublishTaskImageProcessing.deletePhotosFromPublishedCollection(publishS
     local pwCatID = publishedCollection:getRemoteId()
 
     -- check connection to piwigo
-    if not (publishSettings.Connected) then
-        local rv = pwFunctions.login(publishSettings)
-        if not rv then
-            PWStatusManager.setPiwigoBusy(publishService, false)
-            utils.handleError('Delete Photos from Collection - cannot connect to piwigo at ' .. publishSettings
-                .url)
-            return nil
-        end
+    local rv = pwFunctions.checkConnection(publishSettings)
+    if not rv then
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        utils.handleError('Delete Photos from Collection - cannot connect to piwigo at ' .. publishSettings
+            .url)
+        return nil
     end
+
+
 
     -- set up async prococess for piwigo calls
     LrTasks.startAsyncTask(function()

@@ -48,7 +48,8 @@ _G.LrExportSettings = import "LrExportSettings"
 -- Global requires
 _G.JSON = require "JSON"
 _G.utils = require "utils"
-_G.PiwigoAPI = require "PiwigoAPI"
+_G.pwAPI = require "pwAPI"
+_G.pwFunctions = require "pwFunctions"
 _G.PWImportService = require "PWImportService"
 _G.PWStatusManager = require "PWStatusManager"
 _G.PWConnectionManager = require "PWConnectionManager"
@@ -75,14 +76,8 @@ end
 
 _G.iconPath = _PLUGIN:resourceId("icons/icon_med.png")
 
--- clear stale authentication credentials held in prefs
-local stale = {}
-for k in pairs(prefs) do
-    if type(k) == "string" and k:find("^piwigoSession_") then stale[#stale + 1] = k end
-end
-for _, k in ipairs(stale) do
-    prefs[k] = nil
-end
+-- clear all authentication credentials held in prefs
+PWConnectionManager.clearCredentialsFromPrefs(prefs)
 
 -- Build version string from Info.lua VERSION table
 --local versionInfo = _PLUGIN.VERSION or { major = 0, minor = 0, revision = 0 }
@@ -90,7 +85,7 @@ end
 -- just need to ensure both places are updated together
 
 
-_G.versionInfo = { major = 2, minor = 0, revision = 0 }                                                  --- IGNORE ---
+_G.versionInfo = { major = 3, minor = 0, revision = 0 }                                                  --- IGNORE ---
 
 _G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision) --- IGNORE ---
 

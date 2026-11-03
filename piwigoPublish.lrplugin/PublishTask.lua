@@ -499,14 +499,15 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         log:info('reparentPublishedCollection - publishSettings:\n' ..
             utils.serialiseVar(utils.anonymisePropertyTable(publishSettings)))
         utils.handleError('reparentPublishedCollection - cannot connect find publishService')
-        return nil
+        return false
     end
     -- serviceState is a global table containing publishService specific statusData
     local serviceState = PWStatusManager.getServiceState(publishService)
     local serviceId = publishService.localIdentifier
-    if serviceState.PiwigoBusy then
+    if not PWStatusManager.tryAcquireBusy(publishService) then
         -- pwigo processing another request - throw error
-        error("Piwigo Publisher is busy. Please try later.")
+        LrErrors.throwUserError("Piwigo Publisher is busy. Please try later.")
+        return false
     end
 
     -- check for special collection and prevent change if so
@@ -517,7 +518,7 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     -- so just check name format
     local thisName = info.name
     if string.sub(thisName, 1, 1) == "[" and string.sub(thisName, -1) == "]" then
-        utils.handleError("Cannot re-parent a special collection")
+        PWStatusManager.setPiwigoBusy(publishService, false)
         return false
     end
 
@@ -534,9 +535,11 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     LrTasks.startAsyncTask(function()
         callStatus = pwFunctions.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
         if not (callStatus.status) then
-            utils.handleError("Error moving album: " .. callStatus.statusMsg)
+            LrErrors.throwUserError("Error moving album: " .. callStatus.statusMsg)
+            PWStatusManager.setPiwigoBusy(publishService, false)
             return false
         end
+        PWStatusManager.setPiwigoBusy(publishService, false)
         return true
     end)
 end
