@@ -6,6 +6,10 @@ Major refactor of piwigo API calls via lrc http functions.
 Check for minimum Piwigo version required for plugin to operate - at least 16.5.0.
 Improved error messages on Piwigo connection failure.
 
+## [2.0.1]
+### Fixed
+Fix #77 Strange background task window after closing - added code to notify LrC on completion of closedown task
+
 ## [2.0.0]
 ### Added
 Versioning and update checking:
