@@ -108,8 +108,8 @@ end
 -- ==========================================================
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
-local function _errorResult(message)
-    return { status = "error", errorMessage = message, response = nil }
+local function _errorResult(message, code)
+    return { status = "error", errorMessage = message, response = nil, code = code }
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
@@ -121,21 +121,21 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
         log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(httpHeaders))
-        return _errorResult("No response body received")
+        return _errorResult("No response body received", statusCode)
     end
 
     if not statusCode or not successStatusSet[statusCode] then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
         log:info(MOD .. "." .. fnName .. " - httpBody: " .. utils.serialiseVar(httpBody))
-        return _errorResult(string.format("HTTP error %s", tostring(statusCode)))
+        return _errorResult(string.format("HTTP error %s", tostring(statusCode)), statusCode)
     end
 
     local decoded = JSON:decode(httpBody)
     if not decoded then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - httpBody: " .. utils.serialiseVar(httpBody))
-        return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody))
+        return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody), statusCode)
     end
 
     if decoded.stat == "fail" or decoded.status == "fail" then
@@ -145,7 +145,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
-        return { status = "error", errorMessage = (decoded.err or "") .. " - " .. (decoded.message or ""), response = decoded }
+        return { status = "error", errorMessage = (decoded.err or "") .. " - " .. (decoded.message or ""), response = decoded, code = statusCode }
     end
 
     return { status = "ok", errorMessage = nil, response = decoded }
@@ -221,10 +221,10 @@ end
 local function _call(http_method, host, apikey, endpoint, params)
     -- shared url/header/param plumbing for every non-upload API endpoint
     if host == nil or host == "" then
-        return _errorResult("Host is not specified")
+        return _errorResult("Host is not specified", nil)
     end
     if apikey == nil or apikey == "" then
-        return _errorResult("API key is not specified")
+        return _errorResult("API key is not specified", nil)
     end
     local url = _wsUrl(host)
     local fullParams = _withMethod(endpoint, params)
@@ -236,17 +236,17 @@ local function _call(http_method, host, apikey, endpoint, params)
         return http_post(url, fullParams, headers)
     end
 
-    return _errorResult("Unsupported http method: " .. tostring(http_method))
+    return _errorResult("Unsupported http method: " .. tostring(http_method), nil)
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function _callMultipart(host, apikey, endpoint, params)
     -- shared plumbing for file-upload endpoints (e.g. pwg.images.addSimple)
     if host == nil or host == "" then
-        return _errorResult("Host is not specified")
+        return _errorResult("Host is not specified", nil)
     end
     if apikey == nil or apikey == "" then
-        return _errorResult("API key is not specified")
+        return _errorResult("API key is not specified", nil)
     end
     local url = _wsUrl(host)
     local fullParams = _withMethod(endpoint, params)

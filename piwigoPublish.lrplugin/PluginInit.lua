@@ -52,7 +52,7 @@ _G.pwAPI = require "pwAPI"
 _G.pwFunctions = require "pwFunctions"
 _G.PWImportService = require "PWImportService"
 _G.PWStatusManager = require "PWStatusManager"
-_G.PWConnectionManager = require "PWConnectionManager"
+-- _G.PWConnectionManager = require "PWConnectionManager"
 
 -- Global initializations
 _G.prefs = _G.LrPrefs.prefsForPlugin()
@@ -76,18 +76,18 @@ end
 
 _G.iconPath = _PLUGIN:resourceId("icons/icon_med.png")
 
--- clear all authentication credentials held in prefs
-PWConnectionManager.clearCredentialsFromPrefs(prefs)
-
 -- Build version string from Info.lua VERSION table
 --local versionInfo = _PLUGIN.VERSION or { major = 0, minor = 0, revision = 0 }
 -- _PLUGIN.VERSION is nil here for some reason, so hardcoding for now
 -- just need to ensure both places are updated together
 
+_G.versionInfo = { major = 3, minor = 0, revision = 0 }
 
-_G.versionInfo = { major = 3, minor = 0, revision = 0 }                                                  --- IGNORE ---
+_G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision)
 
-_G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision) --- IGNORE ---
+-- minimum required Piwigo version - checked in pwFunctions.lua pwGetSessionStatus
+_G.minPiwigoVersion = { major = 16, minor = 5, revision = 0 }
+_G.minPiwigoVersionString = minPiwigoVersion.major .. "." .. minPiwigoVersion.minor .. "." .. minPiwigoVersion.revision
 
 -- Auto-update checker
 _G.UpdateChecker = require "UpdateChecker"

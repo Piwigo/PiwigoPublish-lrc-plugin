@@ -193,7 +193,21 @@ local function pwGetSessionStatus(propertyTable)
 
     local fullresponse = pwAPI.session_getStatus(host, apikey, params)
     if fullresponse.status == "error" then
-        LrDialogs.message("Cannot get user status from Piwigo - " .. (fullresponse.errorMessage or "Unknown error"))
+        if fullresponse.code and fullresponse.code == 401 then
+            LrDialogs.message("Invalid API key")
+        elseif fullresponse.code and fullresponse.code == 403 then
+            LrDialogs.message("Access forbidden - check your API key and permissions")
+        elseif fullresponse.code and fullresponse.code == 404 then
+            LrDialogs.message("Resource not found - check your host and endpoint")
+        elseif fullresponse.code and fullresponse.code == 500 then
+            LrDialogs.message("Internal server error - check your Piwigo server")
+        elseif fullresponse.code and fullresponse.code == 502 then
+            LrDialogs.message("Bad gateway - check your Piwigo server")
+        elseif fullresponse.code and fullresponse.code == 503 then
+            LrDialogs.message("Service unavailable - check your Piwigo server")
+        else
+            LrDialogs.message("Cannot get user status from Piwigo - " .. (fullresponse.errorMessage or "Unknown error"))
+        end
         return false
     end
 
@@ -205,17 +219,17 @@ local function pwGetSessionStatus(propertyTable)
             propertyTable.userStatus = response.result.status
             propertyTable.pwVersion = response.result.version
             -- check piwigo version against minimum required version
-            local major, minor, patch = propertyTable.pwVersion:match("^(%d+)%.(%d+)%.(%d+)$")
+            local major, minor, revision = propertyTable.pwVersion:match("^(%d+)%.(%d+)%.(%d+)$")
             if not major then
                 LrDialogs.message("Unable to determine Piwigo version from '" .. tostring(propertyTable.pwVersion) .. "'")
                 return false
             end
             major = tonumber(major)
             minor = tonumber(minor)
-            patch = tonumber(patch)
-            if major < minPiwigoVersion.major or (major == minPiwigoVersion.major and minor < minPiwigoVersion.minor) or (major == minPiwigoVersion.major and minor == minPiwigoVersion.minor and patch < minPiwigoVersion.patch) then
+            revision = tonumber(revision)
+            if major < minPiwigoVersion.major or (major == minPiwigoVersion.major and minor < minPiwigoVersion.minor) or (major == minPiwigoVersion.major and minor == minPiwigoVersion.minor and revision < minPiwigoVersion.revision) then
                 LrDialogs.message("Piwigo version is lower than the minimum required version for this version of the piwigoPublish plugin - please upgrade Piwigo to at least v" ..
-                    minPiwigoVersion.major .. "." .. minPiwigoVersion.minor .. "." .. minPiwigoVersion.patch)
+                    minPiwigoVersion.major .. "." .. minPiwigoVersion.minor .. "." .. minPiwigoVersion.revision)
                 propertyTable.Connected = false
                 propertyTable.ConCheck = true
                 return false
