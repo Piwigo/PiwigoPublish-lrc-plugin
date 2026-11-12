@@ -24,6 +24,7 @@ piwigoPublish.lrplugin/PiwigoHelper.lua
 __pycache__/
 cat layout.odt
 deploy.sh
+start-Gollum-Wiki.sh
 diagnostic.txt
 copilot-instructions.md
 DEBUG-TODO.md
