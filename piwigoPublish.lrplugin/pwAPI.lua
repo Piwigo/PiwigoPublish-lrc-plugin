@@ -102,6 +102,44 @@ local function buildPostBodyFromParams(params)
     return table.concat(parts, "&")
 end
 
+-- - - - - - - - - - - - - - - - - - - - - - - -
+local function _decodeTolerant(httpBody)
+    -- Try to decode JSON, tolerating stray output (e.g. PHP notices/warnings) before
+    -- or after the payload. Returns decoded table, or nil; second return is the
+    -- discarded noise (prefix, suffix) when recovery was needed.
+    local function tryDecode(s)
+        local ok, val = pcall(JSON.decode, JSON, s)
+        if ok and type(val) == "table" then return val end
+        return nil
+    end
+
+    -- Normal case: clean JSON, no change in behaviour
+    local decoded = tryDecode(httpBody)
+    if decoded then return decoded, nil end
+
+    -- Recovery: find a '{"' after leading noise, trim anything after the last '}'
+    local searchFrom = 1
+    for _ = 1, 10 do -- bounded, so a pathological body can't loop for long
+        local start = string.find(httpBody, '{"', searchFrom, true)
+        if not start then break end
+
+        local candidate = string.sub(httpBody, start)
+        local lastBrace = candidate:match(".*()}")
+        if lastBrace then
+            candidate = string.sub(candidate, 1, lastBrace)
+            decoded = tryDecode(candidate)
+            if decoded then
+                return decoded, {
+                    prefix = string.sub(httpBody, 1, start - 1),
+                    suffix = string.sub(httpBody, start + #candidate),
+                }
+            end
+        end
+        searchFrom = start + 1
+    end
+
+    return nil, nil
+end
 
 -- ==========================================================
 -- R E S P O N S E   H A N D L I N G
@@ -131,11 +169,23 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         return _errorResult(string.format("HTTP error %s", tostring(statusCode)), statusCode)
     end
 
-    local decoded = JSON:decode(httpBody)
+    -- local decoded = JSON:decode(httpBody)
+    local decoded, noise = _decodeTolerant(httpBody)
+
     if not decoded then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - httpBody: " .. utils.serialiseVar(httpBody))
-        return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody), statusCode)
+        local hint = ""
+        if string.sub(httpBody, 1, 1) == "<" then
+            hint = " (the server returned HTML/PHP output instead of JSON - check the PHP error display settings and error log on the Piwigo host)"
+        end
+        return _errorResult("Failed to parse JSON" .. hint .. ": " .. utils.serialiseVar(httpBody), statusCode)
+        -- return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody), statusCode)
+    end
+    -- log any non-JSON noise detected by _decodeTolerant
+    if noise then
+        log:info(MOD .. "." .. fnName .. " - WARNING: non-JSON output from server ignored: "
+            .. utils.serialiseVar(string.sub(noise.prefix .. noise.suffix, 1, 500)))
     end
 
     if decoded.stat == "fail" or decoded.status == "fail" then
@@ -145,10 +195,10 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
-        return { status = "error", errorMessage = (decoded.err or "") .. " - " .. (decoded.message or ""), response = decoded, code = statusCode }
+        return { status = "error", errorMessage = (decoded.err or "") .. " - " .. (decoded.message or ""), response = decoded, code = statusCode, JSON_noise = noise }
     end
 
-    return { status = "ok", errorMessage = nil, response = decoded }
+    return { status = "ok", errorMessage = nil, response = decoded, code = statusCode, JSON_noise = noise }
 end
 
 -- ==========================================================

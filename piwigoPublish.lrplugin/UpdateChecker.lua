@@ -58,7 +58,8 @@ function UpdateChecker.extractMajorVersion(versionStr)
         return nil
     end
     local s = tostring(versionStr):gsub("^[vV]", "")
-    return tonumber(s:match("^(%d+)"))
+    local major, minor, revision = s:match("^(%d+)%.(%d+)%.(%d+)")
+    return tonumber(major)
 end
 
 -- *************************************************

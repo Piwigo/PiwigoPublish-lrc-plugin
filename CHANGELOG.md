@@ -1,10 +1,11 @@
 # Changelog
 ## [3.0.0]
 ### Added
-Move from username, password and cookie token authentication to X-API header for all access to Piwigo API.
-Major refactor of piwigo API calls via lrc http functions.
-Check for minimum Piwigo version required for plugin to operate - at least 16.5.0.
-Improved error messages on Piwigo connection failure.
+- Move from username, password and cookie token authentication to X-API header for all access to Piwigo API.
+- Major refactor of piwigo API calls via lrc http functions.
+- Check for minimum Piwigo version required for plugin to operate - at least 16.5.0.
+- Improved error messages on Piwigo connection failure.
+- Handle leading non-JSON output in http responses from Piwigo - php8.5 has deprecated a number of functions and if the warnings are not surpressed on the Piwigo host then they may corrupt the JSON returned from http responses
 
 ## [2.0.1]
 ### Fixed

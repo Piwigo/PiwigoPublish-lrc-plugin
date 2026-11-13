@@ -57,7 +57,8 @@ _G.PWStatusManager = require "PWStatusManager"
 -- Global initializations
 _G.prefs = _G.LrPrefs.prefsForPlugin()
 -- logger setup
-_G.log = import 'LrLogger' ('PiwigoPublishPlugin')
+_G.logName = "PiwigoPublishPlugin"
+_G.log = import 'LrLogger' (logName)
 if prefs.debugEnabled == nil then
     prefs.debugEnabled = false
 end

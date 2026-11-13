@@ -181,6 +181,56 @@ local function safeGetMetadata(lrPhoto, key, mdType)
     return value
 end
 
+
+-- ==========================================================
+local function _noiseText(noise)
+    -- Normalise the noise (table with prefix/suffix, or a plain string) to short plain text
+    if not noise then return nil end
+    local raw
+    if type(noise) == "table" then
+        raw = (noise.prefix or "") .. (noise.suffix or "")
+    else
+        raw = tostring(noise)
+    end
+    local text = utils.stripHtml(raw)
+    if not text or text == "" then return nil end
+    return string.sub(text, 1, 500)
+end
+
+-- ==========================================================
+local function _notifyServerNoise(host, noise)
+    -- notify users if the server is printing warnings into its API replies
+    -- Clears the flag when the noise stops, so a later regression is reported again.
+
+    local shown = prefs.serverNoiseShown or {}
+    local text = _noiseText(noise)
+
+    -- LrPrefs only persists on assignment, so copy, modify, then assign back
+    local function saveFlag(value)
+        local copy = {}
+        for k, v in pairs(shown) do copy[k] = v end
+        copy[host] = value
+        prefs.serverNoiseShown = copy
+    end
+
+    if not text then
+        if shown[host] then saveFlag(nil) end
+        return
+    end
+    if shown[host] then return end
+
+    LrDialogs.message(
+        "Your Piwigo server is printing warnings into its API replies",
+        "Connection and publishing still work, because PiwigoPublisher ignores the extra output. " ..
+        "It is a server-side problem that could cause trouble later. The server said:\n\n" ..
+        text ..
+        "\n\nThe message usually names the file responsible (a Piwigo plugin, theme or core). " ..
+        "Updating it, changing the PHP version, or hiding deprecation notices in the PHP settings will stop it. " ..
+        "You will not be shown this again for " .. host .. " unless it stops and then returns.",
+        "info")
+    saveFlag(true)
+end
+
 -- ==========================================================
 local function pwGetSessionStatus(propertyTable)
     -- get user role and token via pwg.session.getStatus
@@ -238,6 +288,7 @@ local function pwGetSessionStatus(propertyTable)
             propertyTable.ConCheck = false
             propertyTable.ConStatus = "API Key valid for " ..
                 effectivePT.userName .. "@" .. effectivePT.host .. " as " .. propertyTable.userStatus .. " - Piwigo version " .. propertyTable.pwVersion
+            _notifyServerNoise(host, fullresponse.JSON_noise)
             return true
         else
             propertyTable.Connected = false

@@ -300,7 +300,7 @@ local function sectionsForTopOfDialog(f, propertyTable)
                         title = "Open log file",
                         enabled = bind 'debugEnabled',
                         action = function()
-                            LrShell.revealInShell(utils.getLogfilePath())
+                            LrShell.revealInShell(utils.getLogfilePath(logName .. ".log"))
                         end,
                     },
                 },
