@@ -506,33 +506,44 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     -- check for special collections and do not delete Piwigo album if so
     -- can't check remote id against parent remote id as parent will be new parent not current
     -- so just check name format
+    -- Lightroom calls this function inside a task and reverts the move in the catalog
+    -- when it throws an error, so every refusal below releases the busy flag first and
+    -- then throws.
     local thisName = info.name
     if string.sub(thisName, 1, 1) == "[" and string.sub(thisName, -1) == "]" then
-        LrErrors.throwUserError("Cannot re-parent a special collection")
         PWStatusManager.setPiwigoBusy(publishService, false)
-        return nil
+        LrErrors.throwUserError("Cannot re-parent a special collection")
     end
 
-    local callStatus = {}
-    local allParents = info.parents
     local myCat = info.remoteId
+    if utils.nilOrEmpty(myCat) then
+        -- no Piwigo album yet, so there is nothing to move on Piwigo
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        return
+    end
+
+    local allParents = info.parents
     local parentCat
     -- which collection is being moved and to where
     if utils.nilOrEmpty(allParents) then
         parentCat = 0 -- move to root
     else
         parentCat = allParents[#allParents].remoteCollectionId
-    end
-    LrTasks.startAsyncTask(function()
-        callStatus = PiwigoAPI.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
-        if not (callStatus.status) then
-            LrErrors.throwUserError("Error moving album: " .. callStatus.statusMsg)
+        if utils.nilOrEmpty(parentCat) then
             PWStatusManager.setPiwigoBusy(publishService, false)
-            return false
+            LrErrors.throwUserError("Error moving album: the destination collection set " ..
+                tostring(allParents[#allParents].name) .. " has no Piwigo album.")
         end
-        PWStatusManager.setPiwigoBusy(publishService, false)
-        return true
-    end)
+    end
+
+    local ok, callStatus = LrTasks.pcall(PiwigoAPI.pwCategoriesMove, publishSettings, info, myCat, parentCat, {})
+    PWStatusManager.setPiwigoBusy(publishService, false)
+    if not ok then
+        LrErrors.throwUserError("Error moving album: " .. tostring(callStatus))
+    end
+    if not callStatus.status then
+        LrErrors.throwUserError("Error moving album: " .. (callStatus.statusMsg or "unknown error"))
+    end
 end
 
 -- ************************************************
