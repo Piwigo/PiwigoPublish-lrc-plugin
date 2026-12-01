@@ -1,8 +1,12 @@
 # Changelog
+## [2.0.2]
+### Fixed
+Fix #79 Moving a collection: Lightroom keeps the move when Piwigo refuses it, and the plugin then stays busy for 10 minutes
+
 
 ## [2.0.1]
 ### Fixed
-Fix #77 Strange background task window after closing - added code to notify LrC on completion of closedown task
+Fix #77 Strange background task window after closing - added code to
 
 ## [2.0.0]
 ### Added
