@@ -1914,7 +1914,7 @@ function PiwigoAPI.pwCategoriesDelete(propertyTable, info, metaData, callStatus)
         name = "category_id",
         value = metaData.catToDelete
     }, {
-        name = "photo_delete_mode",
+        name = "photo_deletion_mode",
         value = "delete_orphans"
     }, {
         name = "pwg_token",
