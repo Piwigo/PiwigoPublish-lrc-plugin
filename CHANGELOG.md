@@ -1,8 +1,13 @@
 # Changelog
+## [2.0.2] - 2026-12-01
+### Fixed
+- Moving a collection: Lightroom keeps the move when Piwigo refuses it, and the plugin then stays busy for 10 minutes (#79, #80) - thanks @VoDmAl
+- Deleting a collection deletes a Piwigo album that another collection still uses, with its photos (#80, #83) - thanks @VoDmAl
+
 
 ## [2.0.1]
 ### Fixed
-Fix #77 Strange background task window after closing - added code to
+Fix #77 Strange background task window after closing - added code to notify LrC on completion of closedown task
 
 ## [2.0.0]
 ### Added
