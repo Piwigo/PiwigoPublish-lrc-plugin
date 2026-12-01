@@ -10,6 +10,12 @@
 - Improved error messages on Piwigo connection failure.
 - Handle leading non-JSON output in http responses from Piwigo - php8.5 has deprecated a number of functions and if the warnings are not surpressed on the Piwigo host then they may corrupt the JSON returned from http responses
 
+[2.0.2] - 2026-12-01
+Fixed
+
+    Moving a collection: Lightroom keeps the move when Piwigo refuses it, and the plugin then stays busy for 10 minutes (#79, #80) - thanks @VoDmAl
+    Deleting a collection deletes a Piwigo album that another collection still uses, with its photos (#80, #83) - thanks @VoDmAl
+
 ## [2.0.1]
 
 ### Fixed
@@ -233,7 +239,7 @@ Fixed #18 Setting up another publish service on a different catalogue generates 
 
 ### Fixed #7 Adding keywords to a photo directly via Piwigo API intermittently generates error 1003 Keyword already exists
 
-- 
+-
 
 ## [20251203.10] - 2025-12-03
 

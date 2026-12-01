@@ -24,6 +24,118 @@
 
 PublishTask = {}
 
+
+-- ==========================================================
+-- L O C A L   F U N C T I O N S
+-- ==========================================================
+
+-- Functions for UI Management
+-- *************************************************
+local function valueEqual(a, b)
+    -- Define a value_equal function for the popup_menu
+    return a == b
+end
+
+-- ************************************************
+-- ************************************************
+-- Shared helpers for viewForCollectionSettings / viewForCollectionSetSettings
+-- ************************************************
+local function initCollectionSettingsDefaults(collectionSettings)
+    local defaults = {
+        albumDescription      = "",
+        albumPrivate          = false,
+        enableCustom          = false,
+        reSize                = false,
+        reSizeParam           = "Long Edge",
+        reSizeNoEnlarge       = true,
+        reSizeLongEdge        = 1024,
+        reSizeShortEdge       = 1024,
+        reSizeW               = 1024,
+        reSizeH               = 1024,
+        reSizeMP              = 5,
+        reSizePC              = 50,
+        metaData              = "All",
+        metaDataNoPerson      = true,
+        metaDataNoLocation    = false,
+        mdTitle               = "{{title}}",
+        mdDescription         = "{{caption}}",
+        KwFullHierarchy       = true,
+        KwSynonyms            = true,
+        KwFilterInclude       = "",
+        KwFilterExclude       = "",
+        syncSortOrderOverride = "default",
+    }
+    for key, defaultVal in pairs(defaults) do
+        if collectionSettings[key] == nil then
+            collectionSettings[key] = defaultVal
+        end
+    end
+end
+
+-- ************************************************
+local function buildCommonCollectionUI(f, bind, share, collectionSettings, publishSettings)
+    local pwAlbumUI = UIHelpers.createPiwigoAlbumSettingsUI(f, share, bind, collectionSettings, publishSettings)
+
+    local metaDataUI = UIHelpers.createMetaDataUI(f, bind, collectionSettings, publishSettings)
+
+    local kwFilterUI = UIHelpers.createKeywordFilteringUI(f, bind, collectionSettings, publishSettings)
+
+    local sortOrderUI = UIHelpers.createSortOrderUI(f, bind, collectionSettings, publishSettings)
+
+    return pwAlbumUI, metaDataUI, sortOrderUI, kwFilterUI
+end
+
+-- ************************************************
+local function addSubtreeIds(collOrSet, ids)
+    -- record the local ids of a published collection or set and of everything inside it
+    ids[collOrSet.localIdentifier] = true
+    if collOrSet:type() == "LrPublishedCollectionSet" then
+        for _, child in ipairs(collOrSet:getChildCollections()) do
+            addSubtreeIds(child, ids)
+        end
+        for _, child in ipairs(collOrSet:getChildCollectionSets()) do
+            addSubtreeIds(child, ids)
+        end
+    end
+end
+
+-- ************************************************
+local function findCollectionsUsingAlbums(albumIds, host, excludeIds)
+    -- find the published collections and sets, in every publish service of this plug-in
+    -- on the same Piwigo host, whose remote id is a key of albumIds (album ids as strings),
+    -- leaving out those whose local id is a key of excludeIds.
+    -- Returns a list of { albumId = <string>, usedBy = "<service> → <collection>" }
+    local found = {}
+    local function check(collOrSet, serviceName)
+        local remoteId = collOrSet:getRemoteId()
+        if remoteId and albumIds[tostring(remoteId)] and not excludeIds[collOrSet.localIdentifier] then
+            table.insert(found, {
+                albumId = tostring(remoteId),
+                usedBy = serviceName .. " → " .. collOrSet:getName()
+            })
+        end
+    end
+    local function visit(container, serviceName)
+        for _, coll in ipairs(container:getChildCollections()) do
+            check(coll, serviceName)
+        end
+        for _, set in ipairs(container:getChildCollectionSets()) do
+            check(set, serviceName)
+            visit(set, serviceName)
+        end
+    end
+    for _, service in ipairs(PiwigoAPI.getPublishServicesForPlugin(_PLUGIN.id)) do
+        if (service:getPublishSettings().host or "") == (host or "") then
+            visit(service, service:getName())
+        end
+    end
+    return found
+end
+
+-- ==========================================================
+-- G L O B A L   F U N C T I O N S
+-- ==========================================================
+
 -- ************************************************
 function PublishTask.canAddCommentsToService(publishSettings)
     log:info("PublishTask.canAddCommentToPublishedPhoto")
@@ -149,61 +261,6 @@ function PublishTask.getCollectionBehaviorInfo(publishSettings)
     }
 end
 
--- Functions for UI Management
--- *************************************************
-local function valueEqual(a, b)
-    -- Define a value_equal function for the popup_menu
-    return a == b
-end
-
--- ************************************************
--- ************************************************
--- Shared helpers for viewForCollectionSettings / viewForCollectionSetSettings
--- ************************************************
-local function initCollectionSettingsDefaults(collectionSettings)
-    local defaults = {
-        albumDescription      = "",
-        albumPrivate          = false,
-        enableCustom          = false,
-        reSize                = false,
-        reSizeParam           = "Long Edge",
-        reSizeNoEnlarge       = true,
-        reSizeLongEdge        = 1024,
-        reSizeShortEdge       = 1024,
-        reSizeW               = 1024,
-        reSizeH               = 1024,
-        reSizeMP              = 5,
-        reSizePC              = 50,
-        metaData              = "All",
-        metaDataNoPerson      = true,
-        metaDataNoLocation    = false,
-        mdTitle               = "{{title}}",
-        mdDescription         = "{{caption}}",
-        KwFullHierarchy       = true,
-        KwSynonyms            = true,
-        KwFilterInclude       = "",
-        KwFilterExclude       = "",
-        syncSortOrderOverride = "default",
-    }
-    for key, defaultVal in pairs(defaults) do
-        if collectionSettings[key] == nil then
-            collectionSettings[key] = defaultVal
-        end
-    end
-end
-
--- ************************************************
-local function buildCommonCollectionUI(f, bind, share, collectionSettings, publishSettings)
-    local pwAlbumUI = UIHelpers.createPiwigoAlbumSettingsUI(f, share, bind, collectionSettings, publishSettings)
-
-    local metaDataUI = UIHelpers.createMetaDataUI(f, bind, collectionSettings, publishSettings)
-
-    local kwFilterUI = UIHelpers.createKeywordFilteringUI(f, bind, collectionSettings, publishSettings)
-
-    local sortOrderUI = UIHelpers.createSortOrderUI(f, bind, collectionSettings, publishSettings)
-
-    return pwAlbumUI, metaDataUI, sortOrderUI, kwFilterUI
-end
 -- ************************************************
 function PublishTask.viewForCollectionSettings(f, publishSettings, info)
     log:info("PublishTask.viewForCollectionSettings")
@@ -516,10 +573,13 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     -- check for special collections and do not delete Piwigo album if so
     -- can't check remote id against parent remote id as parent will be new parent not current
     -- so just check name format
+    -- Lightroom calls this function inside a task and reverts the move in the catalog
+    -- when it throws an error, so every refusal below releases the busy flag first and
+    -- then throws.
     local thisName = info.name
     if string.sub(thisName, 1, 1) == "[" and string.sub(thisName, -1) == "]" then
         PWStatusManager.setPiwigoBusy(publishService, false)
-        return false
+        LrErrors.throwUserError("Cannot re-parent a special collection")
     end
 
     local callStatus = {}
@@ -531,7 +591,12 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         parentCat = 0 -- move to root
     else
         parentCat = allParents[#allParents].remoteCollectionId
+        if utils.nilOrEmpty(parentCat) then
+            PWStatusManager.setPiwigoBusy(publishService, false)
+            LrErrors.throwUserError("Error moving album: the destination collection set " .. tostring(allParents[#allParents].name) .. " has no Piwigo album.")
+        end
     end
+    --[[
     LrTasks.startAsyncTask(function()
         callStatus = pwFunctions.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
         if not (callStatus.status) then
@@ -542,6 +607,15 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         PWStatusManager.setPiwigoBusy(publishService, false)
         return true
     end)
+    ]]
+    local ok, callStatus = LrTasks.pcall(pwFunctions.pwCategoriesMove, publishSettings, info, myCat, parentCat, {})
+    PWStatusManager.setPiwigoBusy(publishService, false)
+    if not ok then
+        LrErrors.throwUserError("Error moving album: " .. tostring(callStatus))
+    end
+    if not callStatus.status then
+        LrErrors.throwUserError("Error moving album: " .. (callStatus.statusMsg or "unknown error"))
+    end
 end
 
 -- ************************************************
@@ -684,14 +758,64 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
         return true
     end
 
+    if utils.nilOrEmpty(catToDelete) then
+        LrDialogs.message("Delete Album", "This collection has no associated Piwigo album to delete.", "warning")
+        return true
+    end
+
     local metaData = {
         catToDelete = catToDelete,
         publishService = publishService
     }
-    if utils.nilOrEmpty(catToDelete) then
-        LrDialogs.message("Delete Album", "This collection has no associated Piwigo album to delete.", "warning")
-    else
-        rv = pwFunctions.pwCategoriesDelete(publishSettings, info, metaData, callStatus)
+
+    -- pwg.categories.delete also deletes every sub-album of this album on Piwigo, and the
+    -- photos that are in no other album. Keep the albums on Piwigo if another collection
+    -- still uses one of them: a second collection linked to the same album, or a
+    -- collection whose album is below this one on Piwigo but elsewhere in Lightroom.
+    -- Lightroom reverts the delete in the catalog when this function throws an error.
+    if not PWConnectionManager.ensureConnection(publishSettings) then
+        LrErrors.throwUserError("Cannot connect to Piwigo to delete album " .. tostring(catToDelete))
+    end
+    local gotCats, albumsToDelete = pwFunctions.pwCategoriesGet(publishSettings, catToDelete)
+
+    if not gotCats then
+        LrErrors.throwUserError("Cannot read album " .. tostring(catToDelete) .. " from Piwigo")
+    end
+    local albumNames = {} -- album id (string) -> album name, for this album and its sub-albums
+    for _, cat in ipairs(albumsToDelete or {}) do
+        albumNames[tostring(cat.id)] = cat.name or ""
+    end
+    local excludeIds = {}
+    addSubtreeIds(publishCollection, excludeIds)
+    local usedBy = findCollectionsUsingAlbums(albumNames, publishSettings.host, excludeIds)
+    if #usedBy > 0 then
+        local lines = {}
+        for i, use in ipairs(usedBy) do
+            lines[i] = '"' .. albumNames[use.albumId] .. '" (' .. use.albumId .. "): " .. use.usedBy
+        end
+        local maxListed = 10
+        local listed = {}
+        for i = 1, math.min(#lines, maxListed) do
+            listed[i] = lines[i]
+        end
+        if #lines > maxListed then
+            table.insert(listed, "... and " .. (#lines - maxListed) .. " more")
+        end
+        local thisAlbum = '"' .. (albumNames[tostring(catToDelete)] or "") .. '" (' .. tostring(catToDelete) .. ")"
+        log:warn("PublishTask.deletePublishedCollection - keeping Piwigo album " .. thisAlbum ..
+            ", albums still used by other collections:\n" .. table.concat(lines, "\n"))
+        LrDialogs.message("Piwigo album kept",
+            "The collection " .. thisName .. " is deleted in Lightroom only. Its Piwigo album " .. thisAlbum ..
+            " and all its sub-albums are kept, because these albums are still used by other collections:\n" ..
+            table.concat(listed, "\n"),
+            "warning")
+        return true
+    end
+
+    rv = pwFunctions.pwCategoriesDelete(publishSettings, info, metaData, callStatus)
+    if not callStatus.status then
+        LrErrors.throwUserError("Cannot delete Piwigo album " .. tostring(catToDelete) .. ": " ..
+            (callStatus.statusMsg or "unknown error"))
     end
     return true
 end
