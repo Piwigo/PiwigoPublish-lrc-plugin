@@ -301,6 +301,8 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
     else
         metaData.status = "public"
     end
+    -- enable all updates for this album
+    metaData.renameOnly = false
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
         local thisCat = PiwigoAPI.pwCategoriesGetThis(publishSettings, remoteId)
@@ -404,12 +406,9 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
         statusMsg = ""
     }
 
-
-
     local collectionSettings = assert(info.collectionSettings)
     local remoteId = Collection:getRemoteId()
     local name = info.name
-
 
     -- piwigo album settings
     if collectionSettings.albumDescription == nil then
@@ -430,13 +429,15 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
         metaData.status = "public"
     end
 
-
     -- update albumdesc if album exists and set
     metaData.name = CollectionName
     metaData.type = "collectionset"
     metaData.description = collectionSettings.albumDescription
-    log:info("PublishTask.updateCollectionSetSettings - info\n" .. utils.serialiseVar(info))
-    log:info("PublishTask.updateCollectionSetSettings - metaData\n" .. utils.serialiseVar(metaData))
+    -- enable all updates for this album
+    metaData.renameOnly = false
+
+    -- log:info("PublishTask.updateCollectionSetSettings - info\n" .. utils.serialiseVar(info))
+
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
         local thisCat = PiwigoAPI.pwCategoriesGetThis(publishSettings, remoteId)
@@ -565,22 +566,35 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
     local newName = info.name
     local collection = info.publishedCollection
     local oldName = collection:getName()
+    --[[
     local collectionSettings = nil
     if collection:type() == "LrPublishedCollectionSet" then
         collectionSettings = collection:getCollectionSetInfoSummary()
     else
         collectionSettings = collection:getCollectionInfoSummary()
     end
+]]
+    local summary = (collection:type() == "LrPublishedCollectionSet")
+        and collection:getCollectionSetInfoSummary()
+        or collection:getCollectionInfoSummary()
+    local collectionSettings = summary.collectionSettings or {}
+
+
     local metaData = {}
     metaData.name = newName
     metaData.remoteId = remoteId
     metaData.oldName = oldName
     metaData.description = collectionSettings.albumDescription or ""
+
     if collectionSettings.albumPrivate then
         metaData.status = "private"
     else
         metaData.status = "public"
     end
+
+    -- indicate that only the name of the album is being changed, not other metadata
+    metaData.renameOnly = true
+
     local serviceId = publishService.localIdentifier
     if string.sub(oldName, 1, 1) == "[" and string.sub(oldName, -1) == "]" then
         callStatus.statusMsg = "Cannot re-name a special collection"
@@ -601,9 +615,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
         -- go through all published photos in this collection and update metadata
         -- need to check that remoteUrl is same as metadata field as photo may be in multiple publish collections
         -- check all published photos in this collection
-        log:info(
-            "PublishTask.renamePublishedCollection - updating photo metadata in renamed collection - collection is a " ..
-            collection:type())
+        log:info("PublishTask.renamePublishedCollection - updating photo metadata in renamed collection - collection is a " .. collection:type())
         if collection:type() == "LrPublishedCollection" then
             -- only PublishedCollections have photos
             PiwigoAPI.updateMetaDataforCollection(publishSettings, collection, metaData)

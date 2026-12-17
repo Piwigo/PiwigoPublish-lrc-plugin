@@ -1,4 +1,8 @@
 # Changelog
+## [2.0.3] - 2026-12-17
+### Fixed
+Renaming a private collection set makes its Piwigo album and all parent albums public #84
+
 ## [2.0.2] - 2026-12-01
 ### Fixed
 - Moving a collection: Lightroom keeps the move when Piwigo refuses it, and the plugin then stays busy for 10 minutes (#79, #80) - thanks @VoDmAl
