@@ -1996,7 +1996,7 @@ function PiwigoAPI.pwCategoriesSetinfo(propertyTable, info, metaData)
             value = name
         })
     end
-    if renameOnly then
+    if not renameOnly then
         if propertyTable.syncAlbumDescriptions then
             table.insert(params, {
                 name = "comment",
