@@ -676,7 +676,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
             end
         end
     end
-    if (callStatus.status) then
+    if callStatus and callStatus.status then
         -- if this is Publishedcollection then need to update metadata in photos in this collection
         -- address metadata changes if any
         -- go through all published photos in this collection and update metadata

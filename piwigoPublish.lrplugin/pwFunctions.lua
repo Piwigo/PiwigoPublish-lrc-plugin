@@ -3055,14 +3055,14 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
         rv = pwFunctions.checkConnection(effectivePT)
         if not rv then
             LrDialogs.message("pwFunctions.pwCategoriesSetinfo - cannot connect to piwigo - ")
-            return nil
+            callStatus.statusMsg = "Cannot connect to Piwigo"
+            return callStatus
         end
     end
 
     -- check role is admin level
     if effectivePT.userStatus ~= "webmaster" then
-        callStatus.statusMsg = "pwFunctions:pwCategoriesSetinfo - User needs webmaster role on piwigo gallery at " ..
-            effectivePT.host .. " to set category info"
+        callStatus.statusMsg = "pwFunctions:pwCategoriesSetinfo - User needs webmaster role on piwigo gallery at " .. effectivePT.host .. " to set category info"
         return callStatus
     end
 
@@ -3083,7 +3083,7 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
             value = name
         })
     end
-    if renameOnly then
+    if not renameOnly then
         if effectivePT.syncAlbumDescriptions then
             table.insert(params, {
                 name = "comment",
@@ -3106,7 +3106,8 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
             end
         end
     end
-
+    log:info("pwFunctions.pwCategoriesSetinfo - metadata: " .. utils.serialiseVar(metaData))
+    log:info("pwFunctions.pwCategoriesSetinfo - sending params: " .. utils.serialiseVar(params))
     local fullResponse = pwAPI.categories_setInfo(host, apikey, params)
 
     if fullResponse and fullResponse.status == "ok" then
