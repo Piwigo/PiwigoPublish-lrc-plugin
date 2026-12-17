@@ -1,4 +1,8 @@
 # Changelog
+## [2.0.4] - 2026-12-17
+### Fixed
+Regression introduced in 2.0.3
+
 ## [2.0.3] - 2026-12-17
 ### Fixed
 Renaming a private collection set makes its Piwigo album and all parent albums public #84
