@@ -357,6 +357,8 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
     else
         metaData.status = "public"
     end
+    -- enable all updates for this album
+    metaData.renameOnly = false
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
         local thisCat = pwFunctions.pwCategoriesGetThis(publishSettings, remoteId)
@@ -365,8 +367,8 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
                 publishSettings.host)
             return nil
         end
-        CallStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
-        return CallStatus
+        local rtnStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
+        return rtnStatus
     end
 
     -- create new album on Piwigo
@@ -491,8 +493,11 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
     metaData.name = CollectionName
     metaData.type = "collectionset"
     metaData.description = collectionSettings.albumDescription
-    log:info("PublishTask.updateCollectionSetSettings - info\n" .. utils.serialiseVar(info))
-    log:info("PublishTask.updateCollectionSetSettings - metaData\n" .. utils.serialiseVar(metaData))
+    -- enable all updates for this album
+    metaData.renameOnly = false
+
+    --log:info("PublishTask.updateCollectionSetSettings - info\n" .. utils.serialiseVar(info))
+    --log:info("PublishTask.updateCollectionSetSettings - metaData\n" .. utils.serialiseVar(metaData))
     if not (utils.nilOrEmpty(remoteId)) then
         -- collection has a remoteId so get album from piwigo
         local thisCat = pwFunctions.pwCategoriesGetThis(publishSettings, remoteId)
@@ -501,8 +506,8 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
                 publishSettings.host)
             return nil
         end
-        CallStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
-        return CallStatus
+        local rtnStatus = pwFunctions.pwCategoriesSetinfo(publishSettings, info, metaData)
+        return rtnStatus
     end
 
     -- create new album on Piwigo
@@ -653,6 +658,10 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
     else
         metaData.status = "public"
     end
+
+    -- indicate that only the name of the album is being changed, not other metadata
+    metaData.renameOnly = true
+
     local serviceId = publishService.localIdentifier
     if string.sub(oldName, 1, 1) == "[" and string.sub(oldName, -1) == "]" then
         callStatus.statusMsg = "Cannot re-name a special collection"
@@ -673,9 +682,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
         -- go through all published photos in this collection and update metadata
         -- need to check that remoteUrl is same as metadata field as photo may be in multiple publish collections
         -- check all published photos in this collection
-        log:info(
-            "PublishTask.renamePublishedCollection - updating photo metadata in renamed collection - collection is a " ..
-            collection:type())
+        log:info("PublishTask.renamePublishedCollection - updating photo metadata in renamed collection - collection is a " .. collection:type())
         if collection:type() == "LrPublishedCollection" then
             -- only PublishedCollections have photos
             pwFunctions.updateMetaDataforCollection(publishSettings, collection, metaData)

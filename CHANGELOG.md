@@ -10,6 +10,10 @@
 - Improved error messages on Piwigo connection failure.
 - Handle leading non-JSON output in http responses from Piwigo - php8.5 has deprecated a number of functions and if the warnings are not surpressed on the Piwigo host then they may corrupt the JSON returned from http responses
 
+[2.0.3] - 2026-12-17
+### Fixed
+Renaming a private collection set makes its Piwigo album and all parent albums public #84
+
 [2.0.2] - 2026-12-01
 Fixed
 
