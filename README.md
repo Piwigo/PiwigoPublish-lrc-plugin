@@ -2,6 +2,8 @@
 
 A Lightroom Classic plugin which publishes images to a Piwigo host via the Piwigo API.
 
+To install the plugin, download the [latest release](https://github.com/Piwigo/PiwigoPublish-lrc-plugin/releases/latest) and follow the [Installation and Setup](https://github.com/Piwigo/PiwigoPublish-lrc-plugin/wiki/Installation-and-Setup) guide.
+
 Please see the [Wiki](https://github.com/Piwigo/PiwigoPublish-lrc-plugin/wiki) for documentation
 
 ---

@@ -32,7 +32,7 @@ return {
     -- LrEnablePlugin          = "PluginInit.lua",
     -- LrDisablePlugin         = "PluginShutdown.lua",
     LrShutdownApp           = "PluginShutdown.lua",
-    LrPluginInfoUrl         = "https://github.com/fionaboston/lrc-plugins/PiwigoPublish",
+    LrPluginInfoUrl         = "https://github.com/Piwigo/PiwigoPublish-lrc-plugin",
     LrExportServiceProvider = {
         title = "Piwigo Publisher",
         file = "PublishServiceProvider.lua",
