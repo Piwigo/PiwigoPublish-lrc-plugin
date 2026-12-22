@@ -89,6 +89,11 @@ _G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.mino
 -- minimum required Piwigo version - checked in pwFunctions.lua pwGetSessionStatus
 _G.minPiwigoVersion = { major = 16, minor = 5, revision = 0 }
 _G.minPiwigoVersionString = minPiwigoVersion.major .. "." .. minPiwigoVersion.minor .. "." .. minPiwigoVersion.revision
+_G.minServerPluginVersion = { major = 2, minor = 0, revision = 0 }
+_G.minServerPluginVersionString = minServerPluginVersion.major .. "." .. minServerPluginVersion.minor .. "." .. minServerPluginVersion.revision
+
+-- track whether server warnings have been shown to the user for each session
+_G.serverWarningShown = {}
 
 -- Auto-update checker
 _G.UpdateChecker = require "UpdateChecker"

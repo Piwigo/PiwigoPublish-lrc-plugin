@@ -38,6 +38,7 @@ function PublishDialogSections.startDialog(propertyTable)
         propertyTable.Connected = false
         propertyTable.ConCheck = true
         propertyTable.ConStatus = "Not Connected"
+        propertyTable.ServerPluginStatus = nil
     end
     propertyTable.ServerPluginStatus = propertyTable.ServerPluginStatus or "Server plugin: unknown"
     -- Store the last saved connection details
@@ -52,7 +53,7 @@ function PublishDialogSections.startDialog(propertyTable)
     LrTasks.startAsyncTask(function()
         local rv = pwFunctions.checkConnection(propertyTable)
         if rv then
-            pwFunctions.refreshServerPluginStatus(propertyTable)
+            pwFunctions.refreshServerPluginStatus(propertyTable, true)
         end
     end)
 end

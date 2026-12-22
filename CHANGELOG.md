@@ -2,13 +2,19 @@
 
 ## [3.0.0]
 
-### Added
+### Fixed
+- Cascaded changes to album visibility in Piwigo are now reflected in the LrC collection structure (#87). This fixes a long-standing bug where permissions on Piwigo got out of step with those held by the plugin, because Piwigo [cascades permission changes](https://doc.piwigo.org/organizing-albums/permissions-and-album-visibility/#managing-album-access-in-bulk-public-private) up and down an album hierarchy. When an album's Public/Private flag is changed, the plugin now reloads permissions from Piwigo for the tree containing that album and reapplies them to the local published collections and collection sets. For very large hierarchies this may take a few seconds, so a progress bar is displayed.  Note that newly created albums or re-parented albums initially inherit the permissions of their parent, overriding the local setting.
+- Handled leading non-JSON output in HTTP responses from Piwigo. PHP 8.5 has deprecated a number of features, and if the resulting warnings are not suppressed on the Piwigo host, they may corrupt the returned JSON, which would crash the plugin.
 
-- Move from username, password and cookie token authentication to X-API header for all access to Piwigo API.
-- Major refactor of piwigo API calls via lrc http functions.
-- Check for minimum Piwigo version required for plugin to operate - at least 16.5.0.
+### Added
+- Check for the minimum Piwigo version required by the plugin (16.5.0 or later).
+
+### Changed
+- Moved from username, password and cookie/token authentication to the `X-PIWIGO-API` header for all access to the Piwigo API.
+- Refactored Piwigo API calls that use the LrC HTTP functions.
 - Improved error messages on Piwigo connection failure.
-- Handle leading non-JSON output in http responses from Piwigo - php8.5 has deprecated a number of functions and if the warnings are not surpressed on the Piwigo host then they may corrupt the JSON returned from http responses
+-
+
 
 [2.0.3] - 2026-12-17
 ### Fixed

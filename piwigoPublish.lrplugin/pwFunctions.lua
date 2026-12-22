@@ -32,10 +32,10 @@ local pwFunctions = {}
 -- ==========================================================
 local function buildCatHierarchy(allCats)
     -- convert flat list of categories to hierarchical table with children tables
-    -- log:info("buildCatHierarchy - allCats\n" .. utils.serialiseVar(allCats))
-    -- 1. Create all nodes (no hierarchy yet)
+    -- findNodeId is the ID of a category we want to return the hierarchy for - if not set then the full hierarchy is returned
+    -- 1. Convert Piwigo format categories to nodes with id, name, comment, status, and children fields
     local nodes = {}
-    local roots = {}
+    local hierarchy = {}
     for _, cat in ipairs(allCats) do
         local id = tonumber(cat.id)
         nodes[id] = {
@@ -46,18 +46,19 @@ local function buildCatHierarchy(allCats)
             children = {}
         }
     end
-    -- 2. Attach nodes to parents
+
+    -- 2. Convert flat list of nodes to hierarchical structure by attaching children to their parents
     for _, cat in ipairs(allCats) do
-        -- uppercats is a comma-separated list like "16,28" or "24,27"
+        -- uppercats is a comma-separated list like "16,28" or "24,27,34" in descending order of hierarchy
         local path = utils.stringtoTable(cat.uppercats, ",")
         local id = tonumber(cat.id)
         local node = nodes[id]
 
         if #path == 1 then
-            -- Top-level category
-            roots[#roots + 1] = node
+            -- Top-level category to create a new top level element in hierarchy table
+            hierarchy[#hierarchy + 1] = node
         else
-            -- Parent is the second-to-last element
+            -- Parent is the previous element in the path (second-to-last element)
             local parent_id = tonumber(path[#path - 1])
             local parent = nodes[parent_id]
             if parent then
@@ -65,10 +66,23 @@ local function buildCatHierarchy(allCats)
             end
         end
     end
-    -- log:info("buildCatHierarchy - hierarchy\n" .. utils.serialiseVar(roots))
-    return roots
+
+    return hierarchy
 end
 
+-- ==========================================================
+local function findCatTreeByID(node, id)
+    if node.id == id then
+        return true
+    end
+    for _, child in ipairs(node.children or {}) do
+        local foundNode = findCatTreeByID(child, id)
+        if foundNode then
+            return true
+        end
+    end
+    return false
+end
 
 -- ==========================================================
 local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTable, statusData, progressScope, depth)
@@ -113,13 +127,14 @@ local function createCollectionsFromCatHierarchy(catNode, parentNode, propertyTa
 end
 
 -- ==========================================================
-local function readAlbumSettings(coll, isSet)
+local function readAlbumSettings(coll)
     -- LrPublishedCollection and LrPublishedCollectionSet expose settings via
     -- different accessors -- normalise that here.
-    if isSet then
-        return coll:getCollectionSetInfoSummary().collectionSettings or {}
-    else
-        return coll:getCollectionInfoSummary().collectionSettings or {}
+    local settings
+    if coll:type() == "LrPublishedCollectionSet" then
+        settings = coll:getCollectionSetInfoSummary().collectionSettings or {}
+    elseif coll:type() == "LrPublishedCollection" then
+        settings = coll:getCollectionInfoSummary().collectionSettings or {}
     end
 end
 
@@ -133,24 +148,6 @@ local function buildAlbumSettings(existingSettings, collDescription, collStatus,
     return settings
 end
 
--- ==========================================================
-local function applyAlbumSettings(catalog, coll, isSet, settings, remoteId, remoteUrl, collName)
-    -- Write settings back to Lightroom. remoteId/remoteUrl/collName are only
-    -- passed for newly-created collections -- pass nil for all three when
-    -- just refreshing settings on an already-published collection.
-    catalog:withWriteAccessDo("Update Piwigo details on collection" .. (isSet and " set" or ""), function()
-        if remoteId then
-            coll:setRemoteId(remoteId)
-            coll:setRemoteUrl(remoteUrl)
-            coll:setName(collName)
-        end
-        if isSet then
-            coll:setCollectionSetSettings(settings)
-        else
-            coll:setCollectionSettings(settings)
-        end
-    end)
-end
 
 -- ==========================================================
 local function safeGetMetadata(lrPhoto, key, mdType)
@@ -269,7 +266,7 @@ local function pwGetSessionStatus(propertyTable)
             propertyTable.userStatus = response.result.status
             propertyTable.pwVersion = response.result.version
             -- check piwigo version against minimum required version
-            local major, minor, revision = propertyTable.pwVersion:match("^(%d+)%.(%d+)%.(%d+)$")
+            local major, minor, revision, suffix = tostring(propertyTable.pwVersion):match("^(%d+)%.(%d+)%.(%d+)(.*)$")
             if not major then
                 LrDialogs.message("Unable to determine Piwigo version from '" .. tostring(propertyTable.pwVersion) .. "'")
                 return false
@@ -277,6 +274,7 @@ local function pwGetSessionStatus(propertyTable)
             major = tonumber(major)
             minor = tonumber(minor)
             revision = tonumber(revision)
+            suffix = tostring(suffix)
             if major < minPiwigoVersion.major or (major == minPiwigoVersion.major and minor < minPiwigoVersion.minor) or (major == minPiwigoVersion.major and minor == minPiwigoVersion.minor and revision < minPiwigoVersion.revision) then
                 LrDialogs.message("Piwigo version is lower than the minimum required version for this version of the piwigoPublish plugin - please upgrade Piwigo to at least v" ..
                     minPiwigoVersion.major .. "." .. minPiwigoVersion.minor .. "." .. minPiwigoVersion.revision)
@@ -284,10 +282,22 @@ local function pwGetSessionStatus(propertyTable)
                 propertyTable.ConCheck = true
                 return false
             end
+            propertyTable.pwVersion = {
+                major = major,
+                minor = minor,
+                revision = revision,
+                suffix = suffix
+            }
             propertyTable.Connected = true
             propertyTable.ConCheck = false
             propertyTable.ConStatus = "API Key valid for " ..
-                effectivePT.userName .. "@" .. effectivePT.host .. " as " .. propertyTable.userStatus .. " - Piwigo version " .. propertyTable.pwVersion
+                effectivePT.userName ..
+                "@" ..
+                effectivePT.host ..
+                " as " ..
+                propertyTable.userStatus ..
+                " - Piwigo version " ..
+                propertyTable.pwVersion.major .. "." .. propertyTable.pwVersion.minor .. "." .. propertyTable.pwVersion.revision .. propertyTable.pwVersion.suffix
             _notifyServerNoise(host, fullresponse.JSON_noise)
             return true
         else
@@ -685,6 +695,22 @@ end
 function pwFunctions.pwBusyMessage(callingFunction, displayFunction)
     -- display Piwigo Busy message
     LrDialogs.message("Piwigo Publisher is busy. Please try " .. displayFunction .. " later.")
+end
+
+-- ==========================================================
+function pwFunctions.buildRemoteUrl(host, catId, imageId)
+    if not host then
+        return nil
+    end
+    local albumeUrl, imageUrl
+    if catId then
+        albumeUrl = host .. "/index.php?/category/" .. tostring(catId)
+    end
+    if imageId then
+        imageUrl = albumeUrl .. "/picture.php?/" .. tostring(imageId)
+    end
+
+    return albumeUrl, imageUrl
 end
 
 -- ==========================================================
@@ -2108,7 +2134,7 @@ function pwFunctions.updateMetaDataforCollectionSet(propertyTable, pubCollection
 
     for _, childColl in ipairs(pubCollectionSet:getChildCollections()) do
         local thisName = childColl:getName()
-        if string.sub(thisName, 1, 1) == "[" and string.sub(thisName, -1) == "]" then
+        if pwFunctions.isSpecialCollection(thisName) then
             -- found special collection - update metadata for photos in this collection
             log:info("pwFunctions.updateMetaDataforCollectionSet - renaming special collection " .. thisName .. " to " ..
                 scCollSetName)
@@ -2121,6 +2147,47 @@ end
 -- ==========================================================
 -- C O L L E C T I O N   F U N C T I O N S
 -- ==========================================================
+
+-- ==========================================================
+function pwFunctions.applyAlbumSettings(catalog, coll, newSettings, remoteId, remoteUrl, collName)
+    -- Write album settings to Lightroom published collection/set.
+    -- remoteId, remoteUrl, collName will only be provided when updating newly created collections
+    -- get existing settings
+    local existingSettings = readAlbumSettings(coll)
+
+    -- apply new album settings to the existing settings
+    local updatedSettings = existingSettings or {}
+    updatedSettings.albumDescription = newSettings.albumDescription or ""
+    updatedSettings.albumPrivate = (newSettings.albumPrivate == true)
+
+    local isSet = (coll:type() == "LrPublishedCollectionSet")
+    catalog:withWriteAccessDo("Update Piwigo details on collection" .. (isSet and " set" or ""), function()
+        if remoteId then
+            coll:setRemoteId(remoteId)
+        end
+        if remoteUrl then
+            coll:setRemoteUrl(remoteUrl)
+        end
+        if collName then
+            coll:setName(collName)
+        end
+        if isSet then
+            coll:setCollectionSetSettings(updatedSettings)
+        else
+            coll:setCollectionSettings(updatedSettings)
+        end
+    end)
+end
+
+-- ==========================================================
+function pwFunctions.isSpecialCollection(name)
+    -- check if a collection name corresponds to a special collection
+    if string.sub(name, 1, 1) == "[" and string.sub(name, -1) == "]" then
+        return true
+    else
+        return false
+    end
+end
 
 -- ==========================================================
 function pwFunctions.buildSpecialCollectionName(name)
@@ -2233,36 +2300,13 @@ end
 
 -- ==========================================================
 function pwFunctions.setCollectionDets(thisCollorSet, catalog, propertyTable, name, remoteId, parentSet)
-    -- (catalog, propertyTable, thisCollorSet, parentSet, metaData)
-    -- local name = metaData.name
-    -- local remoteId = metaData.remoteId
-    -- local albumDescription = metaData.albumDescription
-    -- local albumPrivate = metaData.albumPrivate
-    -- local isSpecialCollection = metaData.isSpecialCollection
+    -- Add Piwigo details (remoteId, remoteUrl) and name, parent to the collection or collection set
 
     catalog:withWriteAccessDo("Add Piwigo details to collection", function()
         thisCollorSet:setRemoteId(remoteId)
         thisCollorSet:setRemoteUrl(propertyTable.host .. "/index.php?/category/" .. remoteId)
         thisCollorSet:setName(name)
         thisCollorSet:setParent(parentSet)
-        --[[
-        if thisCollorSet:type() == "LrPublishedCollection" then
-            -- existing collection
-            log:info("setCollectionDets - updating existing PublishedCollection " .. thisCollorSet:getName())
-            local collectionSettings = thisCollorSet:getCollectionInfoSummary().collectionSettings or {}
-            collectionSettings.albumDescription = albumDescription
-            collectionSettings.albumPrivate = albumPrivate == "private"
-            collectionSettings.isSpecialCollection = isSpecialCollection
-            thisCollorSet:setCollectionSettings(collectionSettings)
-        elseif thisCollorSet:type() == "LrPublishedCollectionSet" then
-            -- existing collection set
-            log:info("setCollectionDets - updating existing PublishedCollectionSet " .. thisCollorSet:getName())
-            local collectionSettings = thisCollorSet:getCollectionSetInfoSummary().collectionSettings or {}
-            collectionSettings.albumDescription = albumDescription
-            collectionSettings.albumPrivate = albumPrivate == "private"
-            thisCollorSet:setCollectionSetSettings(collectionSettings)
-        end
-]]
     end)
 
     return true
@@ -2317,8 +2361,7 @@ function pwFunctions.createCollection(propertyTable, node, parentNode, isLeafNod
     local collName = node.name
     local collDescription = node.comment or ""
     local collStatus = node.status or "public"
-    local remoteUrl = propertyTable.host .. "/index.php?/category/" .. remoteId
-
+    local remoteUrl = pwFunctions.buildRemoteUrl(propertyTable.host, remoteId)
     local existingColl = pwFunctions.recursivePubCollectionSearchByRemoteID(publishService, remoteId)
     local rtnColl
 
@@ -2352,8 +2395,8 @@ function pwFunctions.createCollection(propertyTable, node, parentNode, isLeafNod
             return stat
         end
 
-        local settings = buildAlbumSettings(readAlbumSettings(newColl, isSet), collDescription, collStatus, propertyTable)
-        applyAlbumSettings(catalog, newColl, isSet, settings, remoteId, remoteUrl, collName)
+        local settings = buildAlbumSettings(readAlbumSettings(newColl), collDescription, collStatus, propertyTable)
+        pwFunctions.applyAlbumSettings(catalog, newColl, settings, remoteId, remoteUrl, collName)
 
         if isSet then
             stat.collectionSets = stat.collectionSets + 1
@@ -2364,7 +2407,7 @@ function pwFunctions.createCollection(propertyTable, node, parentNode, isLeafNod
     else
         -- Node already published. May need upgrading Collection -> CollectionSet
         -- if it has gained child albums since it was last created.
-        local isSet = existingColl:type() == "LrPublishedCollectionSet"
+
         if existingColl:type() == "LrPublishedCollection" and not isLeafNode then
             log:info("createCollection - converting existing PublishedCollection " ..
                 existingColl:getName() .. " to PublishedCollectionSet")
@@ -2374,11 +2417,10 @@ function pwFunctions.createCollection(propertyTable, node, parentNode, isLeafNod
                 error("Failed to convert collection to collection set")
             end
             existingColl = newCollSet
-            isSet = true
         end
-        local albumSettings = readAlbumSettings(existingColl, isSet)
+        local albumSettings = readAlbumSettings(existingColl)
         local newsettings = buildAlbumSettings(albumSettings, collDescription, collStatus, propertyTable)
-        applyAlbumSettings(catalog, existingColl, isSet, newsettings, nil, nil, nil)
+        pwFunctions.applyAlbumSettings(catalog, existingColl, newsettings, nil, nil, nil)
 
         rtnColl = existingColl
         stat.existing = stat.existing + 1
@@ -2962,7 +3004,7 @@ function pwFunctions.pwCategoriesAdd(propertyTable, info, metaData, callStatus)
         callStatus.status = true
         callStatus.statusMsg = ""
         callStatus.newCatId = fullResponse.response.result.id
-        callStatus.albumURL = effectivePT.host .. "/index.php?/category/" .. callStatus.newCatId
+        callStatus.albumURL = pwFunctions.buildRemoteUrl(effectivePT.host, callStatus.newCatId)
     else
         callStatus.status = false
         callStatus.statusMsg = fullResponse.errorMessage or "Unknown error"
@@ -3038,7 +3080,8 @@ function pwFunctions.pwCategoriesDelete(propertyTable, info, metaData, callStatu
 end
 
 -- ==========================================================
-function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
+function pwFunctions.pwCategoriesSetinfo(propertyTable, metaData)
+    -- function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
     -- Set info on category - change name etc
 
     log:info("pwFunctions.pwCategoriesSetinfo")
@@ -3065,13 +3108,13 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
         callStatus.statusMsg = "pwFunctions:pwCategoriesSetinfo - User needs webmaster role on piwigo gallery at " .. effectivePT.host .. " to set category info"
         return callStatus
     end
-
+    log:info("pwFunctions.pwCategoriesSetinfo - metadata=" .. utils.serialiseVar(metaData))
     local remoteId = metaData.remoteId
     local name = metaData.name or ""
     local description = metaData.description or ""
     local status = metaData.status or "public"
     local imageOrder = metaData.imageOrder or ""
-    local renameOnly = metaData.renameOnly or false
+
 
     local params = { {
         name = "category_id",
@@ -3083,33 +3126,30 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, info, metaData)
             value = name
         })
     end
-    if not renameOnly then
-        if effectivePT.syncAlbumDescriptions then
-            table.insert(params, {
-                name = "comment",
-                value = description
-            })
-        end
-        table.insert(params, {
-            name = "status",
-            value = status
-        })
 
-        if imageOrder ~= "" then
-            if pwFunctions.hasPiwigoPublishServerPlugin(effectivePT) then
-                table.insert(params, {
-                    name = "image_order",
-                    value = imageOrder
-                })
-            else
-                log:info("pwFunctions.pwCategoriesSetinfo - image_order requested but server plugin not available")
-            end
+    if effectivePT.syncAlbumDescriptions then
+        table.insert(params, {
+            name = "comment",
+            value = description
+        })
+    end
+    table.insert(params, {
+        name = "status",
+        value = status
+    })
+
+    if imageOrder ~= "" then
+        if pwFunctions.hasPiwigoPublishServerPlugin(effectivePT) then
+            table.insert(params, {
+                name = "image_order",
+                value = imageOrder
+            })
+        else
+            log:info("pwFunctions.pwCategoriesSetinfo - image_order requested but server plugin not available")
         end
     end
-    log:info("pwFunctions.pwCategoriesSetinfo - metadata: " .. utils.serialiseVar(metaData))
-    log:info("pwFunctions.pwCategoriesSetinfo - sending params: " .. utils.serialiseVar(params))
-    local fullResponse = pwAPI.categories_setInfo(host, apikey, params)
 
+    local fullResponse = pwAPI.categories_setInfo(host, apikey, params)
     if fullResponse and fullResponse.status == "ok" then
         callStatus.status = true
         callStatus.statusMsg = ""
@@ -3160,6 +3200,109 @@ function pwFunctions.pwCategoriesSetSortOrder(propertyTable, categoryId, imageOr
         callStatus.status = false
         callStatus.statusMsg = fullResponse.errorMessage or "Unknown error"
     end
+    return callStatus
+end
+
+-- ==========================================================
+function pwFunctions.pwCategoryStatusChange(catalog, publishService, propertyTable, metaData)
+    log:info("pwFunctions.pwCategoryStatusChange")
+    -- handle category status change on Piwigo
+    -- on change of permissions, Piwigo cascades new permissions to parent/sibling categories
+    -- This function reflects those changes in the collection/set settings of this publish service
+    -- For a given category, this function updates its status and cascades the changes to related categories in the local collection/set settings.
+    -- see (https://doc.piwigo.org/organizing-albums/permissions-and-album-visibility/#managing-album-access-in-bulk-public-private)
+
+    local callStatus = {
+        status = false,
+        statusMsg = ""
+    }
+
+    local remoteId = metaData.remoteId
+    -- refresh category hierarchy after status change
+    local rv, allCats = pwFunctions.pwCategoriesGet(propertyTable, "")
+    if not rv then
+        utils.handleError('pwFunctions.pwCategoryStatusChange- cannot get categories from piwigo',
+            "Error: Cannot get categories from Piwigo server.")
+        callStatus.statusMsg = "Cannot get categories from Piwigo"
+        return callStatus
+    end
+    if utils.nilOrEmpty(allCats) then
+        utils.handleError('pwFunctions.pwCategoryStatusChange - no categories found in piwigo',
+            "Error: No categories found in Piwigo server.")
+        callStatus.statusMsg = "No categories found in Piwigo"
+        return callStatus
+    end
+
+    -- build hierarchical table of categories
+    local catHierarchy = buildCatHierarchy(allCats)
+    -- now find the tree for this remoteId
+    local thisTree = nil
+    for _, rootNode in ipairs(catHierarchy) do
+        local foundInTree = findCatTreeByID(rootNode, remoteId)
+        if foundInTree then
+            thisTree = rootNode
+            break
+        end
+    end
+    --log:info("Looking for category tree containing album with remoteId=" .. tostring(remoteId))
+    --log:info("Found category tree: " .. utils.serialiseVar(thisTree))
+    if thisTree and type(thisTree) == "table" then
+        -- reset local collection/sets settings for this category tree
+        log:info("Resetting local collection/sets settings for category tree containing remoteId=" .. tostring(remoteId))
+        local function flattenTree(node, result, parentId)
+            -- flatten the category tree into a list of nodes
+            result = result or {}
+            result[#result + 1] = {
+                id       = node.id,
+                name     = node.name,
+                status   = node.status,
+                comment  = node.comment,
+                parentId = parentId,
+            }
+            for _, child in ipairs(node.children or {}) do
+                flattenTree(child, result, node.id)
+            end
+            return result
+        end
+
+        local flatTree = flattenTree(thisTree)
+        LrFunctionContext.callWithContext("Update Collection", function(context)
+            local progressScope = LrDialogs.showModalProgressDialog({
+                title = "Cascading Status Changes  - " .. #flatTree .. " to process",
+                caption = "Starting...",
+                width = 300,
+                cannotCancel = true,
+                functionContext = context,
+            })
+
+            for i, node in ipairs(flatTree) do
+                progressScope:setCaption("Processing number " .. i .. " - " .. node.name)
+
+                progressScope:setPortionComplete(i, #flatTree)
+                -- force current Piwigo status on the local collection/set to match the server status
+                local thisCollorSet = pwFunctions.recursivePubCollectionSearchByRemoteID(publishService, node.id)
+                if thisCollorSet then
+                    --log:info("Resetting settings for collection/set corresponding to categoryId=" .. tostring(node.id))
+                    local albumSettings = {}
+                    albumSettings.albumDescription = node.comment or ""
+                    albumSettings.albumPrivate = (node.status == "private")
+                    -- apply album settings
+                    pwFunctions.applyAlbumSettings(catalog, thisCollorSet, albumSettings, nil, nil, nil)
+                end
+            end
+            progressScope:setCaption("Done")
+            progressScope:setPortionComplete(1, 1)
+            progressScope:done()
+        end)
+    else
+        utils.handleError('pwFunctions.pwCategoryStatusChange - cannot locate category tree for remoteId=' .. tostring(remoteId),
+            "Error: Cannot locate category tree for remoteId=" .. tostring(remoteId))
+        callStatus.statusMsg = "Cannot locate category tree for remoteId=" .. tostring(remoteId)
+        return callStatus
+    end
+
+    callStatus.status = true
+    callStatus.statusMsg = "Category status change handled successfully"
     return callStatus
 end
 
@@ -3484,8 +3627,7 @@ function pwFunctions.pwConnect(propertyTable)
 
 
     local serverKey = propertyTable.LR_publish_connectionName or propertyTable.piwigoUrl
-    log:info("pwFunctions.pwConnect - serverKey: " .. serverKey)
-    log:info("pwFunctions.pwConnect - serverWarnShown: " .. utils.serialiseVar(serverWarnShown))
+
     if not pluginDetected and prefs.ServerPluginCheck and not serverWarnShown[serverKey] then
         log:info("pwFunctions.pwConnect - Piwigo publish plugin not available")
         -- piwigo server side plugin not available - warn user but continue as they can still use publish service just without some features
@@ -3494,7 +3636,9 @@ function pwFunctions.pwConnect(propertyTable)
         serverWarnShown[serverKey] = true
     end
     propertyTable.ServerPluginAvailable = pluginDetected
-    propertyTable.ServerPluginStatus = pluginDetected and "Server plugin: piwigoPublish-lrc-plugin version " .. pluginVersion .. " detected" or "Server plugin: not detected"
+    propertyTable.ServerPluginStatus = pluginDetected and
+        "Server plugin: piwigoPublish-lrc-plugin version " .. pluginVersion.major .. "." .. pluginVersion.minor .. "." .. pluginVersion.revision .. " detected" or
+        "Server plugin: not detected"
 
     return true
 end
@@ -3512,6 +3656,8 @@ function pwFunctions.ConnectionChange(propertyTable)
     propertyTable.Connected = false
     propertyTable.ConCheck = true
     propertyTable.userStatus = ""
+    propertyTable.pwVersion = nil
+
 
     if (propertyTable.savedHost ~= propertyTable.host) or (propertyTable.savedUsername ~= propertyTable.userName) then
         propertyTable.unsavedConnectionChanges = true
@@ -3566,6 +3712,8 @@ end
 function pwFunctions.refreshServerPluginStatus(propertyTable, forceRefresh)
     local effectivePT, originalPT = utils.getEffectivePropertyTable(propertyTable)
     if not effectivePT.Connected then
+        propertyTable.ServerPluginAvailable = false
+        propertyTable.ServerPluginStatus = "Server plugin: unavailable (not connected)"
         effectivePT.ServerPluginAvailable = false
         effectivePT.ServerPluginStatus = "Server plugin: unavailable (not connected)"
         if originalPT ~= effectivePT then
@@ -3574,23 +3722,36 @@ function pwFunctions.refreshServerPluginStatus(propertyTable, forceRefresh)
         end
         return false
     end
-    local major, minor, patch = effectivePT.pwVersion:match("^(%d+)%.(%d+)%.(%d+)$")
 
     local available, pluginVersion = pwFunctions.hasPiwigoPublishServerPlugin(propertyTable, forceRefresh)
-
+    local ServerPluginStatus = ""
     if available then
-        local pluginMajor, pluginMinor, pluginPatch = pluginVersion:match("^(%d+)%.(%d+)%.(%d+)$")
-        if pluginMajor == major then
-            effectivePT.ServerPluginAvailable = available
-            effectivePT.ServerPluginStatus = "Server plugin: piwigoPublish-lrc-plugin version " .. pluginVersion .. " detected"
+        if pluginVersion == "" then
+            pluginVersion = {
+                major = "0",
+                minor = "0",
+                revision = "0"
+            }
+        end
+        if tonumber(pluginVersion.major) >= tonumber(minServerPluginVersion.major) then
+            if tonumber(pluginVersion.minor) >= tonumber(minServerPluginVersion.minor) then
+                ServerPluginStatus = "Server plugin: piwigoPublish-lrc-plugin version " ..
+                    pluginVersion.major .. "." .. pluginVersion.minor .. "." .. pluginVersion.revision .. " detected"
+            else
+                ServerPluginStatus = "Server plugin: version mismatch (server: " ..
+                    pluginVersion.major .. "." .. pluginVersion.minor .. "." .. pluginVersion.revision .. ", expected: " .. minServerPluginVersionString .. ")"
+            end
         else
-            effectivePT.ServerPluginAvailable = false
-            effectivePT.ServerPluginStatus = "Server plugin: version mismatch (server: " .. pluginVersion .. ", expected: " .. effectivePT.pwVersion .. ")"
+            ServerPluginStatus = "Server plugin: version mismatch (installed: " ..
+                pluginVersion.major .. "." .. pluginVersion.minor .. "." .. pluginVersion.revision .. ", expected: " .. minServerPluginVersionString .. ")"
         end
     else
-        effectivePT.ServerPluginAvailable = false
-        effectivePT.ServerPluginStatus = "Server plugin: not detected"
+        ServerPluginStatus = "Server plugin: not detected"
     end
+    propertyTable.ServerPluginAvailable = available
+    propertyTable.ServerPluginStatus = ServerPluginStatus
+    effectivePT.ServerPluginAvailable = available
+    effectivePT.ServerPluginStatus = ServerPluginStatus
     if originalPT ~= effectivePT then
         originalPT.ServerPluginAvailable = effectivePT.ServerPluginAvailable
         originalPT.ServerPluginStatus = effectivePT.ServerPluginStatus
@@ -3629,7 +3790,11 @@ function pwFunctions.hasPiwigoPublishServerPlugin(propertyTable, forceRefresh)
     local plugins = fullResponse.response.result or {}
 
     effectivePT.piwigoPublishServerPluginAvailable = false
-    local pluginVersion = ""
+    local pluginVersion = {
+        major = "",
+        minor = "",
+        revision = ""
+    }
     for _, plugin in ipairs(plugins) do
         if type(plugin) == "table" then
             local pluginId = tostring(plugin.id or "")
@@ -3639,16 +3804,22 @@ function pwFunctions.hasPiwigoPublishServerPlugin(propertyTable, forceRefresh)
             if idLower == "piwigopublish-lrc-plugin" then
                 local state = plugin.state and tostring(plugin.state):lower() or "unknown"
                 local available = (state == "active" or state == "")
-                pluginVersion = tostring(plugin.version or "")
+                local version = tostring(plugin.version or "")
+                local major, minor, revision = version:match("^(%d+)%.(%d+)%.(%d+)")
+                pluginVersion.major = major or ""
+                pluginVersion.minor = minor or ""
+                pluginVersion.revision = revision or ""
                 effectivePT.piwigoPublishServerPluginAvailable = available
-                log:info("pwFunctions.hasPiwigoPublishServerPlugin - detected id=" .. pluginId ..
-                    ", name=" .. pluginName .. ", state=" .. state .. ", version=" .. pluginVersion)
+                effectivePT.piwigoPublishServerPluginVersion = pluginVersion
+                log:info("pwFunctions.hasPiwigoPublishServerPlugin - detected id=" ..
+                    pluginId .. ", name=" .. pluginName .. ", state=" .. state .. ", version=" .. utils.serialiseVar(pluginVersion))
                 break
             end
         end
     end
     if originalPT ~= effectivePT then
         originalPT.piwigoPublishServerPluginAvailable = effectivePT.piwigoPublishServerPluginAvailable
+        originalPT.piwigoPublishServerPluginVersion = effectivePT.piwigoPublishServerPluginVersion
     end
     return effectivePT.piwigoPublishServerPluginAvailable, pluginVersion
 end
@@ -3828,7 +3999,7 @@ function pwFunctions.importAlbums(propertyTable)
             "Error: No categories found in Piwigo server.")
         return
     end
-    -- log:info("pwFunctions:importAlbums - allCats\n" .. utils.serialiseVar(allCats)  )
+
     -- hierarchical table of categories
     local catHierarchy = buildCatHierarchy(allCats)
     local statusData = {

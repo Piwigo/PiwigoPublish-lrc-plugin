@@ -246,6 +246,7 @@ local function convertSelectionCollectionToSet(service)
         end
     end
 
+
     if not selectedCollection then
         LrDialogs.message("CollToSet - Can't access selected collection in the chosen service", "", "warning")
         return false
@@ -281,16 +282,17 @@ local function convertSelectionCollectionToSet(service)
         return false
     end
 
+    -- convert the selected collection to a special collection name
+    -- 1. rename the selected collection to a special collection name
     local newName = pwFunctions.buildSpecialCollectionName(selCollName)
     local rv = pwFunctions.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, selColParent)
-
-    local newCollSet = pwFunctions.createPublishCollectionSet(catalog, service, publishSettings, selCollName, catId,
-        selColParent)
+    -- create a new published collection set with the original collection name
+    local newCollSet = pwFunctions.createPublishCollectionSet(catalog, service, publishSettings, selCollName, catId, selColParent)
     if not newCollSet then
         LrDialogs.message("CollToSet - Can't create new collection set " .. selCollName, "", "warning")
         return false
     end
-
+    -- set the selected collection's parent to the new collection set
     rv = pwFunctions.setCollectionDets(selectedCollection, catalog, publishSettings, newName, catId, newCollSet)
     return rv
 end

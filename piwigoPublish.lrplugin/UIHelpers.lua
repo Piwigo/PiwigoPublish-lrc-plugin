@@ -115,11 +115,11 @@ function UIHelpers.createPiwigoAlbumSettingsUI(f, share, bind, collectionSetting
                 },
                 f:checkbox {
                     title = "",
-                    tooltip = "If checked, this album will be private on Piwigo",
+                    tooltip = "If checked, this album will be private on Piwigo (Note - New & Re-parented Albums under a Private parent will inherit that Private setting)",
                     value = bind 'albumPrivate',
                 },
                 f:static_text {
-                    title = "Album is Private",
+                    title = "Album is Private. Note - new & re-parented albums under a private parent will inherit that private setting",
                     font = "<system>",
                 }
             },
@@ -588,7 +588,7 @@ function UIHelpers.createOtherSettingsGroupBox(f, bind, propertyTable)
                 width_in_chars = 7,
             },
             f:checkbox {
-                title = "Synchronise comments as part of a Publish Process",
+                title = "Synchronise comments as part of the Publish Process",
                 font = "<system>",
                 tooltip = "When checked, comments will be synchronised for all photos in a collection during a publish operation",
                 value = bind 'syncCommentsPublish',

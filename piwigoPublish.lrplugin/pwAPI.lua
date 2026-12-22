@@ -39,9 +39,24 @@ local SUCCESS_STATUS_GET = 200
 local SUCCESS_STATUS_POST = { [200] = true, [201] = true }
 local SUCCESS_STATUS_CUSTOM = { [200] = true, [201] = true, [204] = true }
 
+local API_METHODS_PWVERSION = {
+    ["pwg.images.getList"] = 17
+}
+
+
 -- ==========================================================
 -- L O C A L   F U N C T I O N S
 -- ==========================================================
+
+-- - - - - - - - - - - - - - - - - - - - - - -
+local function checkApiVersion(method, version)
+    local requiredVersion = API_METHODS_PWVERSION[method]
+    if requiredVersion and version < requiredVersion then
+        return false, string.format("API method '%s' requires Piwigo version %d or higher", method, requiredVersion)
+    end
+    return true, nil
+end
+
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function _utc_iso_now()
@@ -482,6 +497,22 @@ function pwAPI.images_getInfo(host, apikey, params)
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.images_getList(host, apikey, params)
+    -- Implementation for retrieving the list of images via the Piwigo API
+    -- Piwigo v17 and above support this API method
+    local endpoint = "pwg.images.getList"
+    local ok, err = checkApiVersion(endpoint, 17)
+    if not ok then
+        local response = _errorResult(err, 0)
+        return response
+    end
+
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.images_setCategory(host, apikey, params)
     -- Implementation for setting the category of an image via the Piwigo API
     local endpoint = "pwg.images.setCategory"
@@ -577,6 +608,16 @@ end
 -- ==========================================================
 -- A P I  -  U S E R   C O M M E N T S
 -- ==========================================================
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.user_comments_delete(host, apikey, params)
+    -- Implementation for deleting a user comment via the Piwigo API
+    local endpoint = "pwg.user_comments.delete"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
 -- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.user_comments_getList(host, apikey, params)
     -- Implementation for retrieving the list of user comments via the Piwigo API
@@ -586,9 +627,54 @@ function pwAPI.user_comments_getList(host, apikey, params)
     return response
 end
 
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.user_comments_validate(host, apikey, params)
+    -- Implementation for validating a user comment via the Piwigo API
+    local endpoint = "pwg.user_comments.validate"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
 -- ==========================================================
 -- A P I  -  U S E R S
 -- ==========================================================
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_add(host, apikey, params)
+    -- Implementation for adding a user via the Piwigo API
+    local endpoint = "pwg.users.add"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_delete(host, apikey, params)
+    -- Implementation for deleting a user via the Piwigo API
+    local endpoint = "pwg.users.delete"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_generatePasswordLink(host, apikey, params)
+    -- Implementation for generating a password link for a user via the Piwigo API
+    local endpoint = "pwg.users.generatePasswordLink"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_getAuthKey(host, apikey, params)
+    -- Implementation for getting an auth key for a user via the Piwigo API
+    local endpoint = "pwg.users.getAuthKey"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.users_getList(host, apikey, params)
@@ -604,6 +690,51 @@ function pwAPI.users_setInfo(host, apikey, params)
     -- Implementation for setting user information via the Piwigo API
     local endpoint = "pwg.users.setInfo"
     local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_setMainUser(host, apikey, params)
+    -- Implementation for setting the main user (owner) via the Piwigo API
+    local endpoint = "pwg.users.setMainUser"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_setMyInfo(host, apikey, params)
+    -- Implementation for setting the current user's information via the Piwigo API
+    local endpoint = "pwg.users.setMyInfo"
+    local http_method = "POST"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_favorites_add(host, apikey, params)
+    -- Implementation for adding a photo to the current user's favorites via the Piwigo API
+    local endpoint = "pwg.users.favorites.add"
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_favorites_getList(host, apikey, params)
+    -- Implementation for retrieving the list of the current user's favorite photos via the Piwigo API
+    local endpoint = "pwg.users.favorites.getList"
+    local http_method = "GET"
+    local response = _call(http_method, host, apikey, endpoint, params)
+    return response
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
+function pwAPI.users_favorites_remove(host, apikey, params)
+    -- Implementation for removing a photo from the current user's favorites via the Piwigo API
+    local endpoint = "pwg.users.favorites.remove"
+    local http_method = "GET"
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end
