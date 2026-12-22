@@ -39,7 +39,6 @@ local GITHUB_URL = "https://github.com/Piwigo/PiwigoPublish-lrc-plugin"
 -- Reset plugin preferences (optionally filtered by prefix)
 local function resetPluginPrefs(prefix)
     log:info("resetPluginPrefs \n" .. utils.serialiseVar(prefs))
-
     for k, _ in prefs:pairs() do
         if prefix then
             if k:find(prefix, 1, true) == 1 then
@@ -301,7 +300,7 @@ local function sectionsForTopOfDialog(f, propertyTable)
                         title = "Open log file",
                         enabled = bind 'debugEnabled',
                         action = function()
-                            LrShell.revealInShell(utils.getLogfilePath())
+                            LrShell.revealInShell(utils.getLogfilePath(logName .. ".log"))
                         end,
                     },
                 },
@@ -386,6 +385,7 @@ local function sectionsForTopOfDialog(f, propertyTable)
     return dialog
 end
 
+
 -- *************************************************
 -- DIALOG LIFECYCLE
 -- *************************************************
@@ -407,6 +407,9 @@ function PluginInfoDialogSections.startDialog(propertyTable)
     if prefs.checkUpdatesOnStartup == nil then
         prefs.checkUpdatesOnStartup = true
     end
+    if prefs.ServerPluginCheck == nil then
+        prefs.ServerPluginCheck = false
+    end
 
     -- Apply debug settings
     if prefs.debugEnabled then
@@ -423,6 +426,7 @@ function PluginInfoDialogSections.startDialog(propertyTable)
     propertyTable.debugToFile = prefs.debugToFile
     propertyTable.checkUpdatesOnStartup = prefs.checkUpdatesOnStartup
     propertyTable.debugFailedUpload = prefs.debugFailedUpload
+    propertyTable.ServerPluginCheck = prefs.ServerPluginCheck
 end
 
 -- *************************************************
@@ -436,6 +440,7 @@ function PluginInfoDialogSections.endDialog(propertyTable)
     prefs.debugEnabled = propertyTable.debugEnabled
     prefs.debugToFile = propertyTable.debugToFile
     prefs.checkUpdatesOnStartup = propertyTable.checkUpdatesOnStartup
+    prefs.ServerPluginCheck = propertyTable.ServerPluginCheck
 
     -- Apply debug settings
     if prefs.debugEnabled then

@@ -19,14 +19,3 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ]]
-
-
--- clear stale authentication credentials held in prefs
-log:info("piwigoPublish PluginShutdown - clearing stale authentication credentials")
-
-return {
-    LrShutdownFunction = function(doneFunction, progressFunction)
-        PWConnectionManager.clearCredentialsFromPrefs(prefs)
-        doneFunction()
-    end,
-}

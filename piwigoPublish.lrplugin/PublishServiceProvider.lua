@@ -54,7 +54,12 @@ return {
     exportPresetFields                  = {
         { key = 'host',                    default = '' },
         { key = "userName",                default = '' },
-        { key = "userPW",                  default = '' },
+        { key = "userPW",                  default = '' }, -- not used directly, kept for compatibility with previous versions to allow rollback
+        { key = "PWP_apiKey",              default = '' },
+        { key = "albumId",                 default = '' },
+        { key = "albumName",               default = '' },
+        { key = "albumParentId",           default = '' },
+        { key = "syncAlbumHierarchy",      default = false },
         { key = "KwFullHierarchy",         default = true },
         { key = "KwSynonyms",              default = true },
         { key = "mdTitle",                 default = "{{title}}" },
@@ -92,8 +97,8 @@ return {
     titleForPublishedCollection         = 'Piwigo album',
     titleForPublishedCollectionSet      = 'Piwigo album (Set for sub-albums)',
     titleForPublishedSmartCollection    = 'Piwigo album (Smart collection)',
-    titleForGoToPublishedCollection     = "Go to Album in Piwigo",
-    titleForGoToPublishedPhoto          = "Go to Photo in Piwigo",
+    titleForGoToPublishedCollection     = "Open Album in Piwigo",
+    titleForGoToPublishedPhoto          = "Open Photo in Piwigo",
     -- titleForPublishedCollectionSet_standalone = ""
     -- titleForPublishedCollection_standalone = ""
     -- titleForPublishedSmartCollection_standalone = ""
@@ -119,11 +124,15 @@ return {
     updateCollectionSetSettings                      = PublishTask.updateCollectionSetSettings,
     viewForCollectionSettings                        = PublishTask.viewForCollectionSettings,
     updateCollectionSettings                         = PublishTask.updateCollectionSettings,
-    renamePublishedCollection                        = PublishTask.renamePublishedCollection,
     reparentPublishedCollection                      = PublishTask.reparentPublishedCollection,
     deletePublishedCollection                        = PublishTask.deletePublishedCollection,
     imposeSortOrderOnPublishedCollection             = PublishTask.imposeSortOrderOnPublishedCollection,
     validatePublishedCollectionName                  = PublishTask.validatePublishedCollectionName,
+
+    -- renaming of published collections and collection sets can be disabled
+    disableRenamePublishedCollection                 = false,
+    disableRenamePublishedCollectionSet              = false,
+    renamePublishedCollection                        = PublishTask.renamePublishedCollection,
 
     -- view on Piwigo Options
     --goToPublishedCollection                          = PublishTask.goToPublishedCollection,

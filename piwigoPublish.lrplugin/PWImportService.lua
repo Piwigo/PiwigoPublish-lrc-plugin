@@ -20,7 +20,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ]]
 
-local PWIMportService = {}
+local PWImportService = {}
 
 local SPECIAL_PREFIX = "※" -- U+203B Reference Mark used by another plugin to identify super collections
 
@@ -193,7 +193,7 @@ local function processSmartCollectionQueue(smartColls, publishService, propertyT
                 -- check  image exists on Piwigo before setting metadata
                 local remoteId = remoteInfo.remoteId
                 local oldremoteUrl = remoteInfo.remoteUrl
-                local rtnStatus = PiwigoAPI.checkPhoto(propertyTable, remoteId)
+                local rtnStatus = pwFunctions.checkPhoto(propertyTable, remoteId)
                 if rtnStatus.status then
                     local imageDets = rtnStatus.imageDets
                     local remoteUrl = imageDets.page_url or oldremoteUrl
@@ -211,7 +211,7 @@ local function processSmartCollectionQueue(smartColls, publishService, propertyT
                         pwUploadTime = os.date("%H:%M:%S"),
                         pwCommentSync = ""
                     }
-                    PiwigoAPI.storeMetaData(catalog, thisLrPhoto, pluginData)
+                    pwFunctions.storeMetaData(catalog, thisLrPhoto, pluginData)
                 end
                 stats.imagesCloned = stats.imagesCloned + 1
                 progressScope:setPortionComplete(stats.imagesCloned, stats.images)
@@ -268,7 +268,7 @@ local function populateCollections(stdColls, smartColls, publishService, propert
                         local pubFlag = false
                         local remoteId = pubPhoto:getRemoteId()
                         -- check remote id - does image exist on Piwigo
-                        local rtnStatus = PiwigoAPI.checkPhoto(propertyTable, remoteId)
+                        local rtnStatus = pwFunctions.checkPhoto(propertyTable, remoteId)
                         if rtnStatus.status and albumUrl then
                             -- album and photo exists on Piwigo - add and set metadata
                             local imageDets = rtnStatus.imageDets
@@ -288,7 +288,7 @@ local function populateCollections(stdColls, smartColls, publishService, propert
                                 pwUploadTime = os.date("%H:%M:%S"),
                                 pwCommentSync = ""
                             }
-                            PiwigoAPI.storeMetaData(catalog, lrPhoto, pluginData)
+                            pwFunctions.storeMetaData(catalog, lrPhoto, pluginData)
                             stats.imagesCloned = stats.imagesCloned + 1
                             progressScope:setPortionComplete(stats.imagesCloned, stats.images)
                             progressScope:setCaption("Cloning Images... " ..
@@ -334,7 +334,7 @@ local function populateCollections(stdColls, smartColls, publishService, propert
             LrDialogs.message("Clone completed",
                 "Clone Complete. Check and Link Piwigo Structure will now be run", "info")
             --LrTasks.startAsyncTask(function()
-                PiwigoAPI.validatePiwigoStructure(propertyTable)
+            pwFunctions.validatePiwigoStructure(propertyTable)
             --end)
         end
     end
@@ -406,7 +406,7 @@ local function createTree(nodes, parentSet, publishService, created, childrenInd
                 end
 
                 if remoteAlbumId then
-                    local thisCat = PiwigoAPI.pwCategoriesGetThis(propertyTable, remoteAlbumId)
+                    local thisCat = pwFunctions.pwCategoriesGetThis(propertyTable, remoteAlbumId)
                     if thisCat then
                         -- use settings directly from Piwigo, overriding local settings
                         if propertyTable.syncAlbumDescriptions then
@@ -488,7 +488,7 @@ local function createTree(nodes, parentSet, publishService, created, childrenInd
                 end
                 if remoteAlbumId then
                     -- check if remoote album exists and add to collection if so
-                    local thisCat = PiwigoAPI.pwCategoriesGetThis(propertyTable, remoteAlbumId)
+                    local thisCat = pwFunctions.pwCategoriesGetThis(propertyTable, remoteAlbumId)
                     if thisCat then
                         if propertyTable.syncAlbumDescriptions then
                             if thisCat.description then
@@ -611,7 +611,7 @@ local function importServicePrelim(propertyTable, thisService, impService)
         end
         pwDetails.user = publishSettings.userName
     end
-    local indexByPath, indexById = PiwigoAPI.buildNormalisedCollectionTables(impService)
+    local indexByPath, indexById = pwFunctions.buildNormalisedCollectionTables(impService)
 
 
     local stats = {
@@ -893,11 +893,11 @@ local function importServicePrelim(propertyTable, thisService, impService)
 end
 
 -- *************************************************
-function PWIMportService.selectService(propertyTable)
+function PWImportService.selectService(propertyTable)
     -- start of clone service function
-    local foundService, thisService = PiwigoAPI.getPublishService(propertyTable)
+    local foundService, thisService = pwFunctions.getPublishService(propertyTable)
     if not foundService or not thisService then
-        log:info("PWIMportService.selectService - cannot find this Publish Service")
+        log:info("PWImportService.selectService - cannot find this Publish Service")
         return false
     end
     local catalog = LrApplication.activeCatalog()
@@ -1025,4 +1025,4 @@ function PWIMportService.selectService(propertyTable)
 end
 
 -- *************************************************
-return PWIMportService
+return PWImportService

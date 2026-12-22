@@ -33,26 +33,27 @@ function PublishDialogSections.startDialog(propertyTable)
         propertyTable.userName = nil
         propertyTable.userPW = nil
         propertyTable.host = nil
+        propertyTable.userName = nil
+        propertyTable.PWP_apiKey = nil
         propertyTable.Connected = false
         propertyTable.ConCheck = true
         propertyTable.ConStatus = "Not Connected"
+        propertyTable.ServerPluginStatus = nil
     end
-
-
     propertyTable.ServerPluginStatus = propertyTable.ServerPluginStatus or "Server plugin: unknown"
     -- Store the last saved connection details
     propertyTable.savedHost = propertyTable.host or ""
     propertyTable.savedUsername = propertyTable.userName or ""
     propertyTable.unsavedConnectionChanges = false
-    propertyTable:addObserver('host', PiwigoAPI.ConnectionChange)
-    propertyTable:addObserver('userName', PiwigoAPI.ConnectionChange)
-    propertyTable:addObserver('userPW', PiwigoAPI.ConnectionChange)
+    propertyTable:addObserver('host', pwFunctions.ConnectionChange)
+    propertyTable:addObserver('userName', pwFunctions.ConnectionChange)
+    propertyTable:addObserver('PWP_apiKey', pwFunctions.ConnectionChange)
 
     -- try to login
     LrTasks.startAsyncTask(function()
-        local rv = PWConnectionManager.ensureConnection(propertyTable)
+        local rv = pwFunctions.checkConnection(propertyTable)
         if rv then
-            PiwigoAPI.refreshServerPluginStatus(propertyTable)
+            pwFunctions.refreshServerPluginStatus(propertyTable, true)
         end
     end)
 end
@@ -63,8 +64,8 @@ function PublishDialogSections.endDialog(propertyTable, why)
 
     if why == 'ok' then
         -- User clicked Save - update our saved values
-        propertyTable.savedHost = propertyTable.host
-        propertyTable.savedUsername = propertyTable.userName
+        propertyTable.savedUserName = propertyTable.userName
+        propertyTable.savedApiKey = propertyTable.PWP_apiKey
         propertyTable.unsavedConnectionChanges = false
     end
 end
@@ -101,7 +102,7 @@ local function connectionDialog(f, propertyTable, pwInstance)
                 alignment = 'left',
                 width_in_chars = 30,
                 validate = function(v, url)
-                    local sanitizedURL = PiwigoAPI.sanityCheckAndFixURL(url)
+                    local sanitizedURL = pwFunctions.sanityCheckAndFixURL(url)
                     if sanitizedURL == url then
                         return true, url, ''
                     elseif not (sanitizedURL == nil) then
@@ -117,10 +118,10 @@ local function connectionDialog(f, propertyTable, pwInstance)
                 font = "<system/bold>",
                 action = function()
                     LrTasks.startAsyncTask(function()
-                        if not PiwigoAPI.login(propertyTable) then
+                        if not pwFunctions.checkConnection(propertyTable) then
                             LrDialogs.message("Connection NOT successful")
                         else
-                            PiwigoAPI.refreshServerPluginStatus(propertyTable, true)
+                            pwFunctions.refreshServerPluginStatus(propertyTable, true)
                         end
                     end)
                 end,
@@ -136,7 +137,7 @@ local function connectionDialog(f, propertyTable, pwInstance)
                 width_in_chars = 7,
             },
             f:static_text {
-                title = "User Name:",
+                title = "Username:",
                 font = "<system/bold>",
                 alignment = 'left',
                 width_in_chars = 8,
@@ -149,7 +150,7 @@ local function connectionDialog(f, propertyTable, pwInstance)
             },
         },
 
-        -- Password
+        -- API Key
         f:spacer { height = 1 },
         f:row {
             f:static_text {
@@ -158,16 +159,16 @@ local function connectionDialog(f, propertyTable, pwInstance)
                 width_in_chars = 7,
             },
             f:static_text {
-                title = "Password:",
+                title = "API Key:",
                 font = "<system/bold>",
                 alignment = 'left',
                 width_in_chars = 8,
                 visible = bind 'hasNoError',
             },
             f:password_field {
-                value = bind 'userPW',
+                value = bind 'PWP_apiKey',
                 alignment = 'left',
-                width_in_chars = 30,
+                width_in_chars = 60,
             },
         },
 
@@ -224,7 +225,7 @@ local function prefsDialog(f, propertyTable)
                             "Import", "Cancel")
                         if result == "ok" then
                             LrTasks.startAsyncTask(function()
-                                PiwigoAPI.importAlbums(propertyTable)
+                                pwFunctions.importAlbums(propertyTable)
                             end)
                         end
                     end,
@@ -262,7 +263,7 @@ local function prefsDialog(f, propertyTable)
                             "Check", "Cancel")
                         if result == "ok" then
                             LrTasks.startAsyncTask(function()
-                                PiwigoAPI.validatePiwigoStructure(propertyTable)
+                                pwFunctions.validatePiwigoStructure(propertyTable)
                             end)
                         end
                     end,
@@ -330,7 +331,7 @@ local function prefsDialog(f, propertyTable)
                             "Create", "Cancel")
                         if result == "ok" then
                             LrTasks.startAsyncTask(function()
-                                PiwigoAPI.specialCollections(propertyTable)
+                                pwFunctions.createSpecialCollections(propertyTable)
                             end)
                         end
                     end,
@@ -355,14 +356,20 @@ local function prefsDialog(f, propertyTable)
                     tooltip = "Show a summary of all albums with photo counts (published, modified, new to publish)",
                     action = function(button)
                         LrTasks.startAsyncTask(function()
-                            local found, service = PiwigoAPI.getPublishService(propertyTable)
+                            if propertyTable.unsavedConnectionChanges then
+                                LrDialogs.message("Unsaved Connection Changes",
+                                    "You have changed the connection details. Please click 'Save' to save the publish service.",
+                                    "info")
+                                return
+                            end
+                            local found, service = pwFunctions.getPublishService(propertyTable)
                             if not found or not service then
                                 LrDialogs.message("Album Summary",
                                     "Could not find the publish service. Please save the connection first.")
                                 return
                             end
 
-                            local summary = utils.buildAlbumSummary(service)
+                            local summary = pwFunctions.buildAlbumSummary(service)
                             local allNodes = summary.nodes
                             local totals = summary.totals
 
@@ -499,8 +506,14 @@ local function prefsDialog(f, propertyTable)
                     tooltip = "Show server capabilities and video support status",
                     action = function(button)
                         LrTasks.startAsyncTask(function()
-                            local videoSupport = PiwigoAPI.getServerVideoSupport(propertyTable)
-                            if not videoSupport.status then
+                            if propertyTable.unsavedConnectionChanges then
+                                LrDialogs.message("Unsaved Connection Changes",
+                                    "You have changed the connection details. Please click 'Save' to save the publish service.",
+                                    "info")
+                                return
+                            end
+                            local videoSupport = pwFunctions.getServerVideoSupport(propertyTable)
+                            if not videoSupport or not videoSupport.status then
                                 LrDialogs.message("Server Info",
                                     "Could not retrieve server information. Check your connection.")
                                 return
@@ -730,7 +743,7 @@ local function prefsDialog(f, propertyTable)
                                                 width = 200,
                                                 action = function()
                                                     LrTasks.startAsyncTask(function()
-                                                        local result = PiwigoAPI.enableVideoSupport(propertyTable)
+                                                        local result = pwFunctions.enableVideoSupport(propertyTable)
                                                         if result.status == "ok" then
                                                             LrDialogs.message("Video Support Enabled",
                                                                 result.message or "Video support has been configured.",

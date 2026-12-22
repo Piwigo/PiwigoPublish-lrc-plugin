@@ -23,7 +23,7 @@ return {
     LrSdkVersion            = 14.3,
     LrSdkMinimumVersion     = 6.0,
     LrPluginName            = "Piwigo Publisher",
-    -- typo in PwigoPublish is noted but can't be changed without forcing all services using this plugin to be re-initialised.
+    -- typo in PwigoPublish below is noted but can't be changed without forcing all services using this plugin to be re-initialised.
     LrToolkitIdentifier     = "fiona.boston.PwigoPublish",
     LrMetadataProvider      = 'CustomMetadata.lua',
     LrMetadataTagsetFactory = 'Tagset.lua',
@@ -31,23 +31,36 @@ return {
     -- LrShutdownPlugin        = "PluginShutdown.lua",
     -- LrEnablePlugin          = "PluginInit.lua",
     -- LrDisablePlugin         = "PluginShutdown.lua",
-    LrShutdownApp           = "PluginShutdown.lua",
+    -- LrShutdownApp           = "PluginShutdown.lua",
     LrPluginInfoUrl         = "https://github.com/fionaboston/lrc-plugins/PiwigoPublish",
+
     LrExportServiceProvider = {
         title = "Piwigo Publisher",
         file = "PublishServiceProvider.lua",
     },
 
-
-    LrLibraryMenuItems = {
+    -- define custom metadata data for this plugin
+    --[[
+    PublishSettings         = {
+        publishMetadata = {
+            { id = 'myCustomStatus', title = 'Status', type = 'string' },
+            { id = 'syncToken',      title = 'Token',  type = 'string' },
+        },
+    },
+]]
+    LrLibraryMenuItems   = {
         -- Menu items for Library -> Plug In Extras -> Piwigo Publisher
         {
             title = "Piwigo Publisher Extra Options",
             file = "PWExtraOptions.lua",
         },
+
+
     },
 
     LrPluginInfoProvider = 'PluginInfo.lua',
 
-    VERSION = { major = 2, minor = 0, revision = 4 },
+    VERSION              = { major = 3, minor = 0, revision = 0 },
+
+
 }
