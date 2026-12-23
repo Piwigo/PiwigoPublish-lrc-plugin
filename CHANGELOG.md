@@ -1,6 +1,11 @@
 # Changelog
 
-## [3.0.0]
+## [3.0.1] - 2026-12-23
+
+### Fixed
+- Changed incorrect LrPluginInfoUrl setting and updates to README. PR #88
+
+## [3.0.0] - 2026-12-23
 
 ### Fixed
 - Cascaded changes to album visibility in Piwigo are now reflected in the LrC collection structure (#87). This fixes a long-standing bug where permissions on Piwigo got out of step with those held by the plugin, because Piwigo [cascades permission changes](https://doc.piwigo.org/organizing-albums/permissions-and-album-visibility/#managing-album-access-in-bulk-public-private) up and down an album hierarchy. When an album's Public/Private flag is changed, the plugin now reloads permissions from Piwigo for the tree containing that album and reapplies them to the local published collections and collection sets. For very large hierarchies this may take a few seconds, so a progress bar is displayed.  Note that newly created albums or re-parented albums initially inherit the permissions of their parent, overriding the local setting.

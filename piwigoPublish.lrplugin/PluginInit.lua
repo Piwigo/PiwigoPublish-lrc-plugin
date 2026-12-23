@@ -82,7 +82,7 @@ _G.iconPath = _PLUGIN:resourceId("icons/icon_med.png")
 -- _PLUGIN.VERSION is nil here for some reason, so hardcoding for now
 -- just need to ensure both places are updated together
 
-_G.versionInfo = { major = 3, minor = 0, revision = 0 }
+_G.versionInfo = { major = 3, minor = 0, revision = 1 }
 
 _G.pluginVersion = string.format("%d.%d.%d", versionInfo.major, versionInfo.minor, versionInfo.revision)
 
