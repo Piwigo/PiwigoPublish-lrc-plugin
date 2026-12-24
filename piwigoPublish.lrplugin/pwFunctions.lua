@@ -3171,7 +3171,10 @@ function pwFunctions.pwCategoriesSetSortOrder(propertyTable, categoryId, imageOr
     local callStatus = { status = false, statusMsg = "" }
     local rv
     -- check connection to piwigo
+    -- check connection to piwigo
     local effectivePT, originalPT = utils.getEffectivePropertyTable(propertyTable)
+    local host = effectivePT.host
+    local apikey = effectivePT.PWP_apiKey
     if not (effectivePT.Connected) then
         rv = pwFunctions.checkConnection(effectivePT)
         if not rv then
@@ -3193,7 +3196,7 @@ function pwFunctions.pwCategoriesSetSortOrder(propertyTable, categoryId, imageOr
         { name = "image_order", value = tostring(imageOrder) },
 
     }
-    local fullResponse = pwAPI.companion_categories_setSortOrder(effectivePT.host, effectivePT.apikey, params)
+    local fullResponse = pwAPI.companion_categories_setSortOrder(host, apikey, params)
     if fullResponse and fullResponse.status == "ok" then
         callStatus.status = true
         callStatus.statusMsg = ""

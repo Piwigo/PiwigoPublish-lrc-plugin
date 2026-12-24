@@ -773,6 +773,7 @@ function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
+    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", apikey: " .. apikey .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end

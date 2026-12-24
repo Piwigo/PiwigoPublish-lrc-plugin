@@ -124,7 +124,7 @@ local function findCollectionsUsingAlbums(albumIds, host, excludeIds)
             visit(set, serviceName)
         end
     end
-    for _, service in ipairs(PiwigoAPI.getPublishServicesForPlugin(_PLUGIN.id)) do
+    for _, service in ipairs(pwFunctions.getPublishServicesForPlugin(_PLUGIN.id)) do
         if (service:getPublishSettings().host or "") == (host or "") then
             visit(service, service:getName())
         end
@@ -781,11 +781,10 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
     -- still uses one of them: a second collection linked to the same album, or a
     -- collection whose album is below this one on Piwigo but elsewhere in Lightroom.
     -- Lightroom reverts the delete in the catalog when this function throws an error.
-    if not PWConnectionManager.ensureConnection(publishSettings) then
-        LrErrors.throwUserError("Cannot connect to Piwigo to delete album " .. tostring(catToDelete))
-    end
+    --if not PWConnectionManager.ensureConnection(publishSettings) then
+    --    LrErrors.throwUserError("Cannot connect to Piwigo to delete album " .. tostring(catToDelete))
+    --end
     local gotCats, albumsToDelete = pwFunctions.pwCategoriesGet(publishSettings, catToDelete)
-
     if not gotCats then
         LrErrors.throwUserError("Cannot read album " .. tostring(catToDelete) .. " from Piwigo")
     end
@@ -819,7 +818,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
             "warning")
         return true
     end
-
+    log:info("Proceeding to delete Piwigo album " .. tostring(catToDelete))
     rv = pwFunctions.pwCategoriesDelete(publishSettings, info, metaData, callStatus)
     if not callStatus.status then
         LrErrors.throwUserError("Cannot delete Piwigo album " .. tostring(catToDelete) .. ": " ..
