@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.2] - 2026-12-24
+
+### Fixed
+Issues with Deletion #91
+
 ## [3.0.1] - 2026-12-23
 
 ### Fixed
