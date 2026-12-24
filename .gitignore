@@ -36,3 +36,7 @@ piwigoPublish.lrplugin/__i18n_tmp__/
 
 # Dist
 dist/
+
+# Companion plugin files
+piwigoPublish-CompanionPlugin/dist/
+piwigoPublish-CompanionPlugin/build-companion-plugin.sh
