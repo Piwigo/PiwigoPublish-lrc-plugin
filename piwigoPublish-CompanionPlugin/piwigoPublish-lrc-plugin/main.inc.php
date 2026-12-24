@@ -1,9 +1,9 @@
 <?php
 /*
 Plugin Name: PiwigoPublish LrC Companion
-Version: 2.0.0
-Description: Server-side companion plugin for PiwigoPublish Lightroom with sort and video support services.
-Plugin URI: https://github.com/Piwigo/PiwigoPublish-lrc-plugin
+Version: 3.0.0
+Description: Server-side companion plugin for PiwigoPublish Lightroom.
+Plugin URI: https://piwigo.org/ext/index.php?eid=1144
 Author: Fiona Boston
 Author URI: http://gallery.coastwisesomerset.org.uk
 Has Settings: webmaster

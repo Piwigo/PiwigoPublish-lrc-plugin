@@ -11,9 +11,10 @@ This plugin registers:
 - `pwg.piwigopublish.video.getConfig`
 - `pwg.piwigopublish.video.enableSupport`
 
-The method `pwg.piwigopublish.categories.setSortOrder` updates `piwigo_categories.image_order` for the target album.
+The methods are restricted to webmaster access
+The video methods power the plugin admin page.
 
-Video methods are restricted to webmaster access and power the plugin admin page.
+The method `pwg.piwigopublish.categories.setSortOrder` updates `piwigo_categories.image_order` for the target album.
 
 - `pwg.piwigopublish.video.getConfig` returns environment diagnostics and video readiness.
 - `pwg.piwigopublish.video.enableSupport` safely enables video uploads in `local/config/config.inc.php`.
@@ -42,21 +43,12 @@ Examples:
 
 ## Quick Install (Recommended)
 
-1. From this repository root, build the ZIP package:
-
-```bash
-./build-companion-plugin.sh
-```
-
-2. This creates:
-
-- `dist/piwigoPublish-lrc-plugin.zip`
-
-3. In Piwigo Admin:
+1. In Piwigo Admin:
 
 - Go to Plugins.
-- Use Add/Upload plugin (wording varies by version).
-- Upload `piwigoPublish-lrc-plugin.zip`.
+- Use Add a new plugin.
+- Search for piwigoPublish-lrc-plugin`
+- Click Add
 - Activate PiwigoPublish LRC Plugin.
 
 ## Manual Install (Alternative)
@@ -67,14 +59,18 @@ Examples:
 
 ## API Usage Example
 
+Use a Piwigo API key belonging to a webmaster account and permitted to call
+these methods. These examples require Piwigo 16.5 or later; Piwigo supplies
+the security token internally for API-key requests.
+
 Call the preferred namespaced method.
 
 ```bash
 curl -s -X POST "https://your-piwigo/ws.php?format=json" \
+  -H "X-PIWIGO-API: YOUR_API_KEY" \
   -d "method=pwg.piwigopublish.categories.setSortOrder" \
   -d "category_id=123" \
   -d "image_order=rank ASC" \
-  -d "pwg_token=YOUR_TOKEN" \
   -d "format=json"
 ```
 
@@ -85,17 +81,17 @@ Enable video support (webmaster only):
 
 ```bash
 curl -s -X POST "https://your-piwigo/ws.php?format=json" \
+  -H "X-PIWIGO-API: YOUR_API_KEY" \
   -d "method=pwg.piwigopublish.video.enableSupport" \
-  -d "pwg_token=YOUR_TOKEN" \
   -d "format=json"
 ```
 
 Get video/server diagnostics (webmaster only):
 
 ```bash
-curl -s -X GET "https://your-piwigo/ws.php?format=json" \
+curl -s -G "https://your-piwigo/ws.php?format=json" \
+  -H "X-PIWIGO-API: YOUR_API_KEY" \
   -d "method=pwg.piwigopublish.video.getConfig" \
-  -d "pwg_token=YOUR_TOKEN" \
   -d "format=json"
 ```
 

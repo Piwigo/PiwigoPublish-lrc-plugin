@@ -499,8 +499,10 @@ end
 -- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.images_getList(host, apikey, params)
     -- Implementation for retrieving the list of images via the Piwigo API
-    -- Piwigo v17 and above support this API method
+
     local endpoint = "pwg.images.getList"
+
+    -- Piwigo v17 and above support this API method
     local ok, err = checkApiVersion(endpoint, 17)
     if not ok then
         local response = _errorResult(err, 0)
@@ -769,7 +771,6 @@ end
 -- - - - - - - - - - - - - - - - - - - - - - - -
 function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
-    -- enabled via companion plugin in Piwigo included with this LrC plugin
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
     local response = _call(http_method, host, apikey, endpoint, params)

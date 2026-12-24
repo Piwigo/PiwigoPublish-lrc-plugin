@@ -1257,6 +1257,7 @@ function pwFunctions.pwImagesSetRank(publishSettings, categoryId, imageIdSequenc
     local effectivePT, originalPT = utils.getEffectivePropertyTable(publishSettings)
     local host = effectivePT.host
     local apikey = effectivePT.PWP_apiKey
+
     if not (effectivePT.Connected) then
         rv = pwFunctions.checkConnection(effectivePT)
         if not rv then
