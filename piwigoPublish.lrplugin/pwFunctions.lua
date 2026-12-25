@@ -464,13 +464,42 @@ end
 
 
 -- ==========================================================
-local function validatePublishAgainstPiwigo(lrIndexByPath, piwigoIndexByPath)
+local function validatePublishAgainstPiwigo(lrIndexByPath, piwigoIndexByPath, piwigoIndexById, relinkByPath)
+    -- relinkByPath: match collections to albums by name path only, even when a collection is
+    -- already linked to an existing album (used after cloning a service to another host, where
+    -- the old remote ids belong to the other server). Otherwise a collection linked to an
+    -- existing album is never relinked: it is listed in issues.differs when its place or name
+    -- on Piwigo is not the same as in Lightroom.
     local issues = {
-        missingRemote = {},     -- local collection missing on Piwigo
-        remoteIdMismatch = {},  -- remoteId != Piwigo ID
-        orphanPiwigo = {},      -- Piwigo albums missing locally
-        specialCollections = {} -- Special collections
+        missingRemote = {},      -- local collection missing on Piwigo
+        remoteIdMismatch = {},   -- remoteId != Piwigo ID
+        orphanPiwigo = {},       -- Piwigo albums missing locally
+        specialCollections = {}, -- Special collections
+        differs = {},            -- linked to an existing album at another path: left unchanged
+        alreadyLinked = {}       -- album at the same path is linked to another collection: left unchanged
     }
+
+    -- albums by id, and albums that collections are linked to
+    local albumById = {}
+    for id, entry in pairs(piwigoIndexById or {}) do
+        albumById[tostring(id)] = entry
+    end
+    local function liveAlbum(lrEntry)
+        if utils.nilOrEmpty(lrEntry.remoteId) then
+            return nil
+        end
+        return albumById[tostring(lrEntry.remoteId)]
+    end
+    local linkedAlbums = {}
+    if not relinkByPath then
+        for _, lrEntry in pairs(lrIndexByPath) do
+            local isSpecial = (string.sub(lrEntry.key, 1, 1) == "[" and string.sub(lrEntry.key, -1) == "]") or
+                (lrEntry.key:match("^※"))
+            if not isSpecial and liveAlbum(lrEntry) then
+                linkedAlbums[tostring(lrEntry.remoteId)] = true
+            end
+        end
+    end
 
     -- 1. Check Lightroom collections against Piwigo
     for path, lrEntry in pairs(lrIndexByPath) do
@@ -485,6 +514,27 @@ local function validatePublishAgainstPiwigo(lrIndexByPath, piwigoIndexByPath)
                     key = lrEntry.key,
                     path = path,
                     id = lrEntry.id
+                })
+            elseif not relinkByPath and liveAlbum(lrEntry) then
+                -- linked to an album that exists on Piwigo: never relink it, only report a difference
+                local album = liveAlbum(lrEntry)
+                if album.path ~= path then
+                    table.insert(issues.differs, {
+                        path = path,
+                        kind = lrEntry.kind,
+                        localId = lrEntry.id,
+                        remoteId = lrEntry.remoteId,
+                        piwigoPath = album.path
+                    })
+                end
+            elseif not relinkByPath and piwigoIndexByPath[path] and
+                linkedAlbums[tostring(piwigoIndexByPath[path].id)] then
+                -- the album with the same path is already linked to another collection
+                table.insert(issues.alreadyLinked, {
+                    path = path,
+                    kind = lrEntry.kind,
+                    localId = lrEntry.id,
+                    piwigoId = piwigoIndexByPath[path].id
                 })
             else
                 local piwigoEntry = piwigoIndexByPath[path]
@@ -523,6 +573,12 @@ local function validatePublishAgainstPiwigo(lrIndexByPath, piwigoIndexByPath)
             })
         end
     end
+
+    local function byPath(a, b)
+        return a.path < b.path
+    end
+    table.sort(issues.differs, byPath)
+    table.sort(issues.alreadyLinked, byPath)
 
     return issues
 end
@@ -611,7 +667,13 @@ local function vps_createMissingPiwigoAlbumsFromIssues(catalog, propertyTable, p
         local albumUrl
 
         -- log:info("createMissingPiwigoAlbumsFromIssues - creating pwAlbum " .. albumName .. " under " .. (parentRemoteId or ""))
-        callStatus = pwFunctions.pwCategoriesAdd(propertyTable, ColOrSet, metaData, callStatus)
+        if lrEntry.parentId and utils.nilOrEmpty(parentRemoteId) then
+            -- the parent set has no Piwigo album, so the album would end up in the wrong place
+            log:info("createMissingPiwigoAlbumsFromIssues - parent of " .. miss.path .. " has no Piwigo album")
+            callStatus.status = false
+        else
+            callStatus = pwFunctions.pwCategoriesAdd(propertyTable, ColOrSet, metaData, callStatus)
+        end
 
         if callStatus and callStatus.status then
             -- reset album id to newly created one
@@ -682,6 +744,80 @@ local function vps_fixSpecialCollections(catalog, propertyTable, publishService,
         end
     end
     return fixSpecial
+end
+
+-- ==========================================================
+local function vps_countSpecialCollectionsToFix(catalog, issues, changingIds)
+    -- how many special collections vps_fixSpecialCollections will change: those out of step
+    -- with their set now, and those whose set is about to get a new remote id
+    local count = 0
+    for _, specialCollection in ipairs(issues.specialCollections) do
+        local scColOrSet = catalog:getPublishedCollectionByLocalIdentifier(specialCollection.id)
+        local parentColSet = scColOrSet and scColOrSet:getParent()
+        if parentColSet then
+            if changingIds[parentColSet.localIdentifier] or
+                (pwFunctions.buildSpecialCollectionName(parentColSet:getName()) ~= scColOrSet:getName()) or
+                (scColOrSet:getRemoteId() ~= parentColSet:getRemoteId()) then
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+-- ==========================================================
+local function vps_confirmChanges(catalog, issues)
+    -- show what Check and Link will change and ask before changing anything
+    local MAX_LISTED = 10
+    local changingIds = {}
+    for _, miss in ipairs(issues.missingRemote) do
+        changingIds[miss.id] = true
+    end
+    for _, mismatch in ipairs(issues.remoteIdMismatch) do
+        changingIds[mismatch.localId] = true
+    end
+    local numSpecial = vps_countSpecialCollectionsToFix(catalog, issues, changingIds)
+    local numChanges = #issues.missingRemote + #issues.remoteIdMismatch + numSpecial
+
+    local lines = {
+        string.format("Albums to create on Piwigo: %d", #issues.missingRemote),
+        string.format("Collections to link to the Piwigo album with the same name and place: %d",
+            #issues.remoteIdMismatch),
+        string.format("Special collections to update to match their set: %d", numSpecial),
+    }
+    local function addList(title, entries, describe)
+        if #entries == 0 then
+            return
+        end
+        table.insert(lines, "")
+        table.insert(lines, string.format(title, #entries))
+        for i, entry in ipairs(entries) do
+            if i > MAX_LISTED then
+                table.insert(lines, string.format("  ... and %d more (see the log file)", #entries - MAX_LISTED))
+                break
+            end
+            table.insert(lines, "  " .. describe(entry))
+        end
+    end
+    addList("Linked to an album that is elsewhere or named differently on Piwigo, left unchanged: %d",
+        issues.differs, function(d)
+            return d.path .. "  (Piwigo: " .. d.piwigoPath .. ")"
+        end)
+    addList("Not linked, because the album with the same name and place is linked to another collection: %d",
+        issues.alreadyLinked, function(a)
+            return a.path
+        end)
+    table.insert(lines, "")
+    table.insert(lines, "Collections already linked to an existing Piwigo album are never relinked.")
+
+    if numChanges == 0 then
+        LrDialogs.message("Check and Link Piwigo Structure", "Nothing to create or link.\n\n" ..
+            table.concat(lines, "\n"), "info")
+        return false
+    end
+    local result = LrDialogs.confirm("Check and Link Piwigo Structure: apply these changes?",
+        table.concat(lines, "\n"), "Apply", "Cancel")
+    return result == "ok"
 end
 
 
@@ -4058,7 +4194,7 @@ function pwFunctions.importAlbums(propertyTable)
 end
 
 -- ==========================================================
-function pwFunctions.validatePiwigoStructure(propertyTable)
+function pwFunctions.validatePiwigoStructure(propertyTable, options)
     -- function to check remote Piwigo structure is consistent with local collection / set structure
     -- does each collection / set have a corresponding Piwigo album
     -- are collection / set remooteIds correct
@@ -4066,6 +4202,13 @@ function pwFunctions.validatePiwigoStructure(propertyTable)
     -- will create Piwigo albums if missing
     -- will add remoteIds to local collection / sets if missing
     -- will not create any new collection / sets
+
+    -- By default a collection / set linked to an album that exists on Piwigo is left alone, and
+    -- the changes are shown for confirmation first.
+    -- options.relinkByPath = true matches by name path only and relinks without asking: used
+    -- after cloning a service to another host, where the old remote ids belong to the other server.
+    options = options or {}
+    local relinkByPath = options.relinkByPath and true or false
 
     local allCats
     local catalog = LrApplication.activeCatalog()
@@ -4118,7 +4261,21 @@ function pwFunctions.validatePiwigoStructure(propertyTable)
     end)
 
     -- compare tables of album paths and ceate table of issues e.g.
-    local issues = validatePublishAgainstPiwigo(lrIndexByPath, pwIndexByPath)
+    local issues = validatePublishAgainstPiwigo(lrIndexByPath, pwIndexByPath, pwIndexById, relinkByPath)
+    for _, d in ipairs(issues.differs) do
+        log:info(string.format("validatePiwigoStructure - %s %s is linked to Piwigo album %s at %s: left unchanged",
+            d.kind, d.path, tostring(d.remoteId), d.piwigoPath))
+    end
+    for _, a in ipairs(issues.alreadyLinked) do
+        log:info(string.format(
+            "validatePiwigoStructure - %s %s not linked: Piwigo album %s at that path is linked to another collection",
+            a.kind, a.path, tostring(a.piwigoId)))
+    end
+    if not relinkByPath then
+        if not vps_confirmChanges(catalog, issues) then
+            return false
+        end
+    end
 
     -- now process any issues
     local numCreated, numFailed = vps_createMissingPiwigoAlbumsFromIssues(catalog, propertyTable, publishService,
@@ -4128,8 +4285,8 @@ function pwFunctions.validatePiwigoStructure(propertyTable)
     local numSpecial = vps_fixSpecialCollections(catalog, propertyTable, publishService, lrIndexByPath, lrIndexById,
         pwIndexByPath, issues)
     LrDialogs.message("Check Piwigo Structure", string.format(
-        "Albums created on Piwigo: %s, Piwigo links updated: %s, Albums unable to create: %s (check log file for details)",
-        numCreated, numFixed, numFailed))
+        "Albums created on Piwigo: %s, Piwigo links updated: %s, Albums unable to create: %s, Collections left unchanged: %s (check log file for details)",
+        numCreated, numFixed, numFailed, #issues.differs + #issues.alreadyLinked))
 end
 
 -- ==========================================================
