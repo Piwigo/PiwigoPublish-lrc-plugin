@@ -646,6 +646,11 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     local callStatus = {}
     local allParents = info.parents
     local myCat = info.remoteId
+    if utils.nilOrEmpty(myCat) then
+        -- no Piwigo album yet, so there is nothing to move on Piwigo
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        return
+    end
     local parentCat
     local ok
     -- which collection is being moved and to where
@@ -659,21 +664,37 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         end
     end
 
-    LrTasks.startAsyncTask(function()
-        callStatus = pwFunctions.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
-
-        if not (callStatus.status) then
-            PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError("Error moving album: " .. callStatus.statusMsg)
-            return false
-        end
-        -- album moved successfully - now reset permissions incase reparent has triggered permission changes on Piwigo
-        local catalog = LrApplication.activeCatalog()
-        local metaData = {}
-        metaData.remoteId = myCat
-        callStatus = pwFunctions.pwCategoryStatusChange(catalog, publishService, publishSettings, metaData)
+    -- Move the album here, not in a separate task: if Piwigo refuses, the error thrown
+    -- below makes Lightroom revert the move in the catalog (#79).
+    ok, callStatus = LrTasks.pcall(pwFunctions.pwCategoriesMove, publishSettings, info, myCat, parentCat, callStatus)
+    if not ok then
         PWStatusManager.setPiwigoBusy(publishService, false)
-        return true
+        LrErrors.throwUserError("Error moving album: " .. tostring(callStatus))
+    end
+    if not callStatus.status then
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        local msg = callStatus.statusMsg
+        if utils.nilOrEmpty(msg) then
+            msg = "Piwigo did not move the album"
+        end
+        LrErrors.throwUserError("Error moving album: " .. msg)
+    end
+
+    -- album moved successfully - now reset permissions incase reparent has triggered permission changes on Piwigo
+    -- It updates collection settings in the catalog and shows a progress dialog. It stays in its
+    -- own task, as in 3.0.x, and releases the busy flag when it ends, whatever happens.
+    LrTasks.startAsyncTask(function()
+        local statusOk, err = LrTasks.pcall(function()
+            local catalog = LrApplication.activeCatalog()
+            local metaData = {}
+            metaData.remoteId = myCat
+            pwFunctions.pwCategoryStatusChange(catalog, publishService, publishSettings, metaData)
+        end)
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        if not statusOk then
+            utils.handleError("reparentPublishedCollection - pwCategoryStatusChange failed: " .. tostring(err),
+                "The album was moved on Piwigo, but its permissions could not be reloaded: " .. tostring(err))
+        end
     end)
 end
 
