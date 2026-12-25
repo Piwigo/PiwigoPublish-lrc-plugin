@@ -166,6 +166,21 @@ local function _errorResult(message, code)
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
+local function _headersForLog(headers)
+    -- copy of the request headers with the API key masked, so it never reaches the log
+    local masked = {}
+    for i, header in ipairs(headers or {}) do
+        if type(header) == "table" and type(header.field) == "string"
+            and string.upper(header.field) == "X-PIWIGO-API" then
+            masked[i] = { field = header.field, value = "***" }
+        else
+            masked[i] = header
+        end
+    end
+    return masked
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
 local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders, successStatusSet)
     -- shared JSON/status decoding for get/post/postMultipart replies
     local statusCode = httpHeaders and httpHeaders.status or nil
@@ -206,7 +221,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
     if decoded.stat == "fail" or decoded.status == "fail" then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
-        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(headers))
+        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(_headersForLog(headers)))
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
@@ -773,7 +788,7 @@ function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
-    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", apikey: " .. apikey .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
+    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end
