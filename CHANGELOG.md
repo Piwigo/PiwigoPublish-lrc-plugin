@@ -1,6 +1,7 @@
 # Changelog
 
 ## [3.0.2] - 2026-12-24
+Merge PR #93, #94, #95 - thank you @VoDmAl
 
 ### Fixed
 Issues with Deletion #91

@@ -3109,7 +3109,7 @@ function pwFunctions.pwCategoriesSetinfo(propertyTable, metaData)
         callStatus.statusMsg = "pwFunctions:pwCategoriesSetinfo - User needs webmaster role on piwigo gallery at " .. effectivePT.host .. " to set category info"
         return callStatus
     end
-    log:info("pwFunctions.pwCategoriesSetinfo - metadata=" .. utils.serialiseVar(metaData))
+    -- log:info("pwFunctions.pwCategoriesSetinfo - metadata=" .. utils.serialiseVar(metaData))
     local remoteId = metaData.remoteId
     local name = metaData.name or ""
     local description = metaData.description or ""
@@ -4195,7 +4195,7 @@ function pwFunctions.setAlbumCover(publishService)
 
     -- we now have a single photo.
     local selPhoto = selPhotos[1]
-    log:info("Selected photo is " .. selPhoto.localIdentifier)
+    --log:info("Selected photo is " .. selPhoto.localIdentifier)
 
     -- is source a LrPublishedCollection or LrPublishedCollectionSet in selected published service
     local useService = nil
@@ -4203,7 +4203,7 @@ function pwFunctions.setAlbumCover(publishService)
     local catId = nil
     for s, source in pairs(sources) do
         if source:type() == "LrPublishedCollection" or source:type() == "LrPublishedCollectionSet" then
-            log:info("Source " .. s .. " is " .. source:getName())
+            -- log:info("Source " .. s .. " is " .. source:getName())
             local thisService = source:getService()
             if thisService:getName() == publishService:getName() then
                 useService = thisService
@@ -4229,7 +4229,7 @@ function pwFunctions.setAlbumCover(publishService)
             "warning")
         return false
     end
-    log:info("Source is " .. useSource:getName())
+    --log:info("Source is " .. useSource:getName())
     -- is photo in that source
     -- if so then we can set it as reference photo for album on Piwigo
     -- find publised photo in this collection / set
@@ -4246,7 +4246,7 @@ function pwFunctions.setAlbumCover(publishService)
     end
     -- get reference to this photo in useSource to get remoteId
 
-    log:info("useService is " .. useService:getName())
+    -- log:info("useService is " .. useService:getName())
     local result = LrDialogs.confirm("Set Piwigo Album Cover",
         "Set select photo as cover photo for " .. useSource:getName() .. "?", "Ok", "Cancel")
     if result ~= 'ok' then

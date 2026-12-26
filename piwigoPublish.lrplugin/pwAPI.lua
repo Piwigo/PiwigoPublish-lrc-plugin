@@ -49,6 +49,22 @@ local API_METHODS_PWVERSION = {
 -- ==========================================================
 
 -- - - - - - - - - - - - - - - - - - - - - - -
+local function anonymiseHeaders(headers)
+    local copy = {}
+    for i, header in ipairs(headers or {}) do
+        copy[i] = {}
+        for key, value in pairs(header) do
+            copy[i][key] = value
+        end
+        if type(header.field) == "string"
+            and header.field:lower() == "x-piwigo-api" then
+            copy[i].value = "****"
+        end
+    end
+    return copy
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - -
 local function checkApiVersion(method, version)
     local requiredVersion = API_METHODS_PWVERSION[method]
     if requiredVersion and version < requiredVersion then
@@ -124,7 +140,9 @@ local function _decodeTolerant(httpBody)
     -- discarded noise (prefix, suffix) when recovery was needed.
     local function tryDecode(s)
         local ok, val = pcall(JSON.decode, JSON, s)
-        if ok and type(val) == "table" then return val end
+        if ok and type(val) == "table" then
+            return val
+        end
         return nil
     end
 
@@ -197,6 +215,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         return _errorResult("Failed to parse JSON" .. hint .. ": " .. utils.serialiseVar(httpBody), statusCode)
         -- return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody), statusCode)
     end
+
     -- log any non-JSON noise detected by _decodeTolerant
     if noise then
         log:info(MOD .. "." .. fnName .. " - WARNING: non-JSON output from server ignored: "
@@ -206,7 +225,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
     if decoded.stat == "fail" or decoded.status == "fail" then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
-        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(headers))
+        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(anonymiseHeaders(headers)))
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
@@ -773,7 +792,6 @@ function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
-    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", apikey: " .. apikey .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end
