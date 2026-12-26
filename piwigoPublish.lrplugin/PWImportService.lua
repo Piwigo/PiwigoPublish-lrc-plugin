@@ -334,7 +334,8 @@ local function populateCollections(stdColls, smartColls, publishService, propert
             LrDialogs.message("Clone completed",
                 "Clone Complete. Check and Link Piwigo Structure will now be run", "info")
             --LrTasks.startAsyncTask(function()
-            pwFunctions.validatePiwigoStructure(propertyTable)
+            -- the cloned remote ids belong to the other server, so match albums by name path only
+            pwFunctions.validatePiwigoStructure(propertyTable, { relinkByPath = true })
             --end)
         end
     end

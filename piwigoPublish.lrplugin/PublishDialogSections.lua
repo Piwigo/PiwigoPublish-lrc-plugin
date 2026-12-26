@@ -221,7 +221,7 @@ local function prefsDialog(f, propertyTable)
                             return
                         end
                         local result = LrDialogs.confirm("Import Piwigo Albums",
-                            "Are you sure you want to import the album structure from Piwigo?\nExisting collections will be unaffected.",
+                            "Are you sure you want to import the album structure from Piwigo?\nNew collections are created for albums that have none. A collection already linked to an album takes its public / private setting (and description, if album descriptions are synced) from Piwigo, and becomes a collection set if the album now has sub-albums.",
                             "Import", "Cancel")
                         if result == "ok" then
                             LrTasks.startAsyncTask(function()
@@ -258,23 +258,19 @@ local function prefsDialog(f, propertyTable)
                                 "info")
                             return
                         end
-                        local result = LrDialogs.confirm("Check / link Piwigo Structure",
-                            "Are you sure you want to check / link Piwigo Structure?\nExisting collections will be unaffected.",
-                            "Check", "Cancel")
-                        if result == "ok" then
-                            LrTasks.startAsyncTask(function()
-                                pwFunctions.validatePiwigoStructure(propertyTable)
-                            end)
-                        end
+                        -- validatePiwigoStructure shows the changes and asks before making any
+                        LrTasks.startAsyncTask(function()
+                            pwFunctions.validatePiwigoStructure(propertyTable)
+                        end)
                     end,
                 },
                 f:static_text {
-                    title = "Piwigo structure will be checked against local collection / set structure.\nMissing Piwigo albums will be created and links checked / updated",
+                    title = "Piwigo structure will be checked against local collection / set structure.\nMissing albums are created and unlinked collections linked, after you confirm",
                     font = "<system>",
                     alignment = 'left',
                     -- width = share 'labelWidth',
                     -- width_in_chars = 50,
-                    tooltip = "Piwigo structure will be checked against local collection / set structure. Missing Piwigo albums will be created and links checked / updated"
+                    tooltip = "Piwigo structure will be checked against local collection / set structure. Missing Piwigo albums are created and collections without a Piwigo album linked to the album with the same name and place. Collections already linked to an existing album are left unchanged. The changes are shown for confirmation first."
                 },
             },
 
