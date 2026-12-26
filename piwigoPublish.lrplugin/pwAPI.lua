@@ -48,23 +48,7 @@ local API_METHODS_PWVERSION = {
 -- L O C A L   F U N C T I O N S
 -- ==========================================================
 
--- - - - - - - - - - - - - - - - - - - - - - -
-local function anonymiseHeaders(headers)
-    local copy = {}
-    for i, header in ipairs(headers or {}) do
-        copy[i] = {}
-        for key, value in pairs(header) do
-            copy[i][key] = value
-        end
-        if type(header.field) == "string"
-            and header.field:lower() == "x-piwigo-api" then
-            copy[i].value = "****"
-        end
-    end
-    return copy
-end
-
--- - - - - - - - - - - - - - - - - - - - - - -
+-- - - - - - - - - - - - - - - - - - - - - - - -
 local function checkApiVersion(method, version)
     local requiredVersion = API_METHODS_PWVERSION[method]
     if requiredVersion and version < requiredVersion then
@@ -240,7 +224,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
     if decoded.stat == "fail" or decoded.status == "fail" then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
-        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(headers))
+        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(_headersForLog(headers)))
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
@@ -807,7 +791,6 @@ function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
-    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", apikey: " .. apikey .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end
