@@ -183,14 +183,14 @@ local function handleCollectionUpdate(callType, collType, publishSettings, info)
     -- for the renamePublishedCollection callback, collectionSettings are accessed via altcollectionSettings from
     -- collection:getCollectionSetInfoSummary() or collection:getCollectionInfoSummary()
 
-
+    --[[
     log:info("Call Type type: " .. callType)
     log:info("Old collection name: " .. oldName)
     log:info("New collection name: " .. collectionName)
     log:info("Collection type: " .. collection:type())
     log:info("collectionSettings: " .. utils.serialiseVar(collectionSettings))
     log:info("altcollectionSettings: " .. utils.serialiseVar(altcollectionSettings))
-
+]]
     if callType == "rename" then
         collectionSettings = altcollectionSettings["collectionSettings"]
     end
@@ -405,14 +405,17 @@ end
 
 -- ************************************************
 function PublishTask.imposeSortOrderOnPublishedCollection(publishSettings, info, remoteIdSequence)
-    -- Keep this callback intentionally minimal and rely only on fields that are
-    -- consistently present in Lightroom's callback payload.
+    -- This function imposes the sort order on a published collection based on the remoteIdSequence.
+    -- It respects the syncSortOrderOverride setting and only syncs if appropriate.
+    -- it relys on a method from the companion server plugin to set the sort order if available.
+    -- Otherwise, it sets the rank directly on the images within the collection but unless the companion plugin is available, it may not be able to enforce the desired sort order consistently.
     log:info("PublishTask.imposeSortOrderOnPublishedCollection")
 
     local finalSequence = remoteIdSequence or {}
 
     local shouldSync = false
     local collectionSettings = (info and info.collectionSettings) or {}
+    -- check syncSortOrderOverride setting in the collection settings
     local override = collectionSettings.syncSortOrderOverride or "default"
     log:info("PublishTask.imposeSortOrderOnPublishedCollection - syncSortOrderOverride: " .. override)
     if override == "always" then
@@ -420,6 +423,7 @@ function PublishTask.imposeSortOrderOnPublishedCollection(publishSettings, info,
     elseif override == "never" then
         shouldSync = false
     else
+        -- default behavior: use the global syncPhotoSortOrder value
         shouldSync = publishSettings.syncPhotoSortOrder or false
     end
 
@@ -431,7 +435,7 @@ function PublishTask.imposeSortOrderOnPublishedCollection(publishSettings, info,
             -- If the companion server plugin is available, force album sorting to use rank first.
             if pwFunctions.hasPiwigoPublishServerPlugin(publishSettings, false) then
                 local orderStatus = pwFunctions.pwCategoriesSetSortOrder(publishSettings, categoryId, "rank ASC")
-                if not orderStatus.status then
+                if not orderStatus or not orderStatus.status then
                     log:info("PublishTask.imposeSortOrderOnPublishedCollection - unable to set image_order: " ..
                         (orderStatus.statusMsg or "unknown error"))
                 end
@@ -534,7 +538,7 @@ function PublishTask.updateCollectionSettings(publishSettings, info)
 
     -- Check if Piwigo is busy before proceeding
     if not PWStatusManager.tryAcquireBusy(publishService) then
-        log:info("PublishTask.updateCollectionSettings - Piwigo busy, publish refused")
+        log:info("PublishTask.updateCollectionSettings - Piwigo busy, update refused")
         LrErrors.throwUserError('Piwigo Publisher is busy with another operation. Please try again later.')
         return nil
     end
@@ -596,7 +600,7 @@ function PublishTask.updateCollectionSetSettings(publishSettings, info)
 
     -- Check if Piwigo is busy before proceeding
     if not PWStatusManager.tryAcquireBusy(publishService) then
-        log:info("PublishTask.updateCollectionSetSettings - Piwigo busy, publish refused")
+        log:info("PublishTask.updateCollectionSetSettings - Piwigo busy, update refused")
         LrErrors.throwUserError('Piwigo Publisher is busy with another operation. Please try again later.')
         return nil
     end
@@ -646,6 +650,12 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
     local callStatus = {}
     local allParents = info.parents
     local myCat = info.remoteId
+    if utils.nilOrEmpty(myCat) then
+        -- no Piwigo album yet, so there is nothing to move on Piwigo
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        return
+    end
+
     local parentCat
     local ok
     -- which collection is being moved and to where
@@ -659,21 +669,37 @@ function PublishTask.reparentPublishedCollection(publishSettings, info)
         end
     end
 
-    LrTasks.startAsyncTask(function()
-        callStatus = pwFunctions.pwCategoriesMove(publishSettings, info, myCat, parentCat, callStatus)
-
-        if not (callStatus.status) then
-            PWStatusManager.setPiwigoBusy(publishService, false)
-            LrErrors.throwUserError("Error moving album: " .. callStatus.statusMsg)
-            return false
-        end
-        -- album moved successfully - now reset permissions incase reparent has triggered permission changes on Piwigo
-        local catalog = LrApplication.activeCatalog()
-        local metaData = {}
-        metaData.remoteId = myCat
-        callStatus = pwFunctions.pwCategoryStatusChange(catalog, publishService, publishSettings, metaData)
+    -- Move the album here, not in a separate task: if Piwigo refuses, the error thrown
+    -- below makes Lightroom revert the move in the catalog (#79).
+    ok, callStatus = LrTasks.pcall(pwFunctions.pwCategoriesMove, publishSettings, info, myCat, parentCat, callStatus)
+    if not ok then
         PWStatusManager.setPiwigoBusy(publishService, false)
-        return true
+        LrErrors.throwUserError("Error moving album: " .. tostring(callStatus))
+    end
+    if not callStatus.status then
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        local msg = callStatus.statusMsg
+        if utils.nilOrEmpty(msg) then
+            msg = "Piwigo did not move the album"
+        end
+        LrErrors.throwUserError("Error moving album: " .. msg)
+    end
+
+    -- album moved successfully - now reset permissions incase reparent has triggered permission changes on Piwigo
+    -- It updates collection settings in the catalog and shows a progress dialog. It stays in its
+    -- own task, as in 3.0.x, and releases the busy flag when it ends, whatever happens.
+    LrTasks.startAsyncTask(function()
+        local statusOk, err = LrTasks.pcall(function()
+            local catalog = LrApplication.activeCatalog()
+            local metaData = {}
+            metaData.remoteId = myCat
+            pwFunctions.pwCategoryStatusChange(catalog, publishService, publishSettings, metaData)
+        end)
+        PWStatusManager.setPiwigoBusy(publishService, false)
+        if not statusOk then
+            utils.handleError("reparentPublishedCollection - pwCategoryStatusChange failed: " .. tostring(err),
+                "The album was moved on Piwigo, but its permissions could not be reloaded: " .. tostring(err))
+        end
     end)
 end
 
@@ -700,7 +726,7 @@ function PublishTask.renamePublishedCollection(publishSettings, info)
 
     -- Check if Piwigo is busy before proceeding
     if not PWStatusManager.tryAcquireBusy(publishService) then
-        log:info("PublishTask.renamePublishedCollection - Piwigo busy, publish refused")
+        log:info("PublishTask.renamePublishedCollection - Piwigo busy, update refused")
         LrErrors.throwUserError('Piwigo Publisher is busy with another operation. Please try again later.')
         return nil
     end
@@ -722,6 +748,7 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
         utils.handleError('deletePublishedCollection - cannot connect find publishService')
         return nil
     end
+
     -- serviceState is a global table containing publishService specific statusData
     local serviceState = PWStatusManager.getServiceState(publishService)
     if serviceState.PiwigoBusy then
@@ -777,13 +804,9 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
     }
 
     -- pwg.categories.delete also deletes every sub-album of this album on Piwigo, and the
-    -- photos that are in no other album. Keep the albums on Piwigo if another collection
-    -- still uses one of them: a second collection linked to the same album, or a
-    -- collection whose album is below this one on Piwigo but elsewhere in Lightroom.
-    -- Lightroom reverts the delete in the catalog when this function throws an error.
-    --if not PWConnectionManager.ensureConnection(publishSettings) then
-    --    LrErrors.throwUserError("Cannot connect to Piwigo to delete album " .. tostring(catToDelete))
-    --end
+    -- photos that are in no other album.
+    -- The logic here ensures that albums are only deleted from Piwigo if they are not used by any other piwigo publish services in Lightroom.
+
     local gotCats, albumsToDelete = pwFunctions.pwCategoriesGet(publishSettings, catToDelete)
     if not gotCats then
         LrErrors.throwUserError("Cannot read album " .. tostring(catToDelete) .. " from Piwigo")
@@ -810,10 +833,10 @@ function PublishTask.deletePublishedCollection(publishSettings, info)
         end
         local thisAlbum = '"' .. (albumNames[tostring(catToDelete)] or "") .. '" (' .. tostring(catToDelete) .. ")"
         log:warn("PublishTask.deletePublishedCollection - keeping Piwigo album " .. thisAlbum ..
-            ", albums still used by other collections:\n" .. table.concat(lines, "\n"))
+            ", as album is still used by other publish services:\n" .. table.concat(lines, "\n"))
         LrDialogs.message("Piwigo album kept",
             "The collection " .. thisName .. " is deleted in Lightroom only. Its Piwigo album " .. thisAlbum ..
-            " and all its sub-albums are kept, because these albums are still used by other collections:\n" ..
+            " and all its sub-albums are kept, because these albums are still used by other publish services collections:\n" ..
             table.concat(listed, "\n"),
             "warning")
         return true

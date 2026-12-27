@@ -116,7 +116,7 @@ function UpdateChecker.fetchAndFilterReleases(targetMajor)
                 table.insert(filtered, release)
                 log:info("UpdateChecker.fetchAndFilterReleases - matched: " .. tag .. " (major=" .. major .. ")")
             else
-                log:info("UpdateChecker.fetchAndFilterReleases - filtered out: " .. tag)
+                -- log:info("UpdateChecker.fetchAndFilterReleases - filtered out: " .. tag)
             end
         end
     end

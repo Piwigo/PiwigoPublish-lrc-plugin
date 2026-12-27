@@ -43,12 +43,15 @@ local API_METHODS_PWVERSION = {
     ["pwg.images.getList"] = 17
 }
 
+local API_METHODS_COMPANION = {
+    ["pwg.piwigopublish.categories.setSortOrder"] = 2
+}
 
 -- ==========================================================
 -- L O C A L   F U N C T I O N S
 -- ==========================================================
 
--- - - - - - - - - - - - - - - - - - - - - - -
+-- - - - - - - - - - - - - - - - - - - - - - - -
 local function checkApiVersion(method, version)
     local requiredVersion = API_METHODS_PWVERSION[method]
     if requiredVersion and version < requiredVersion then
@@ -56,7 +59,6 @@ local function checkApiVersion(method, version)
     end
     return true, nil
 end
-
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
 local function _utc_iso_now()
@@ -124,7 +126,9 @@ local function _decodeTolerant(httpBody)
     -- discarded noise (prefix, suffix) when recovery was needed.
     local function tryDecode(s)
         local ok, val = pcall(JSON.decode, JSON, s)
-        if ok and type(val) == "table" then return val end
+        if ok and type(val) == "table" then
+            return val
+        end
         return nil
     end
 
@@ -166,6 +170,21 @@ local function _errorResult(message, code)
 end
 
 -- - - - - - - - - - - - - - - - - - - - - - - -
+local function _anonymiseHeaders(headers)
+    -- copy of the request headers with the API key masked, so it never reaches the log
+    local masked = {}
+    for i, header in ipairs(headers or {}) do
+        if type(header) == "table" and type(header.field) == "string"
+            and string.upper(header.field) == "X-PIWIGO-API" then
+            masked[i] = { field = header.field, value = "***" }
+        else
+            masked[i] = header
+        end
+    end
+    return masked
+end
+
+-- - - - - - - - - - - - - - - - - - - - - - - -
 local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders, successStatusSet)
     -- shared JSON/status decoding for get/post/postMultipart replies
     local statusCode = httpHeaders and httpHeaders.status or nil
@@ -184,7 +203,6 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
         return _errorResult(string.format("HTTP error %s", tostring(statusCode)), statusCode)
     end
 
-    -- local decoded = JSON:decode(httpBody)
     local decoded, noise = _decodeTolerant(httpBody)
 
     if not decoded then
@@ -195,8 +213,8 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
             hint = " (the server returned HTML/PHP output instead of JSON - check the PHP error display settings and error log on the Piwigo host)"
         end
         return _errorResult("Failed to parse JSON" .. hint .. ": " .. utils.serialiseVar(httpBody), statusCode)
-        -- return _errorResult("Failed to parse JSON: " .. utils.serialiseVar(httpBody), statusCode)
     end
+
     -- log any non-JSON noise detected by _decodeTolerant
     if noise then
         log:info(MOD .. "." .. fnName .. " - WARNING: non-JSON output from server ignored: "
@@ -206,7 +224,7 @@ local function _decodeResult(fnName, url, params, headers, httpBody, httpHeaders
     if decoded.stat == "fail" or decoded.status == "fail" then
         log:info(MOD .. "." .. fnName .. " - url: " .. url)
         log:info(MOD .. "." .. fnName .. " - params: " .. utils.serialiseVar(params))
-        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(headers))
+        log:info(MOD .. "." .. fnName .. " - headers: " .. utils.serialiseVar(_anonymiseHeaders(headers)))
         log:info(MOD .. "." .. fnName .. " - body: " .. utils.serialiseVar(httpBody))
         log:info(MOD .. "." .. fnName .. " - httpHeaders: " .. utils.serialiseVar(httpHeaders))
         log:info(MOD .. "." .. fnName .. " - decoded: " .. utils.serialiseVar(decoded))
@@ -773,7 +791,6 @@ function pwAPI.companion_categories_setSortOrder(host, apikey, params)
     -- Implementation for setting the sort order of categories via the Piwigo API
     local endpoint = "pwg.piwigopublish.categories.setSortOrder"
     local http_method = "POST"
-    log:info("Calling _call with HTTP method: " .. http_method .. ", host: " .. host .. ", apikey: " .. apikey .. ", endpoint: " .. endpoint .. ", params: " .. tostring(params))
     local response = _call(http_method, host, apikey, endpoint, params)
     return response
 end
