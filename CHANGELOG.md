@@ -1,7 +1,12 @@
 # Changelog
 
-## [3.0.2] - 2026-12-24
+## [3.0.3] = 2026-12-27
+
+### [Fixed]
+Issue #92 The API key is written to the plugin log in plain text when debug logging is on
 Merge PR #93, #94, #95 - thank you @VoDmAl
+
+## [3.0.2] - 2026-12-24
 
 ### Fixed
 Issues with Deletion #91
